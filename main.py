@@ -5,13 +5,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import List
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-DB_PATH = Path("mix555_local.db")
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+TEMPLATES_DIR = BASE_DIR / "templates"
+DB_PATH = BASE_DIR / "mix555_local.db"
+
 MAX_STAKE = 100_000
 MIN_MIX_LEGS = 3
 MAX_MIX_LEGS = 7
@@ -33,10 +36,9 @@ DEFAULT_RULES_BD = (
 
 app = FastAPI(title="ရွှေအိုး - Mix & BD Board")
 
-Path("static").mkdir(exist_ok=True)
-Path("templates").mkdir(exist_ok=True)
-app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
+STATIC_DIR.mkdir(exist_ok=True)
+TEMPLATES_DIR.mkdir(exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 def get_conn():
@@ -274,8 +276,11 @@ class BulkAppendRequest(BaseModel):
 
 
 @app.get("/", response_class=HTMLResponse)
-def read_root(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+def read_root():
+    index_file = TEMPLATES_DIR / "index.html"
+    if not index_file.exists():
+        raise HTTPException(status_code=404, detail="templates/index.html not found")
+    return FileResponse(index_file, media_type="text/html; charset=utf-8")
 
 
 @app.get("/api/boards/{board_type}")
