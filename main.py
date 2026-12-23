@@ -277,10 +277,23 @@ class BulkAppendRequest(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 def read_root():
-    index_file = TEMPLATES_DIR / "index.html"
-    if not index_file.exists():
-        raise HTTPException(status_code=404, detail="templates/index.html not found")
-    return FileResponse(index_file, media_type="text/html; charset=utf-8")
+    candidates = [
+        TEMPLATES_DIR / "index.html",
+        BASE_DIR / "templates" / "index.html",
+        BASE_DIR / "index.html",
+        BASE_DIR / "Index.html",
+        Path.cwd() / "templates" / "index.html",
+    ]
+    for p in candidates:
+        if p.exists() and p.is_file():
+            return FileResponse(p, media_type="text/html; charset=utf-8")
+    return HTMLResponse(
+        content=(
+            "<h3>templates/index.html မတွေ့ပါ</h3>"
+            "<p><a href='/static/logo.jpg'>Logo စစ်ရန်</a> · <a href='/docs'>API Docs</a></p>"
+        ),
+        status_code=200,
+    )
 
 
 @app.get("/api/boards/{board_type}")
