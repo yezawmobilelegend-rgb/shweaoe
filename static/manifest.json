@@ -1,0 +1,17 @@
+{
+  "name": "ရွှေအိုး · 555 Mix & BD Board",
+  "short_name": "ရွှေအိုး",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090d14",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/static/logo.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
