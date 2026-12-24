@@ -1,4 +1,6 @@
 fastapi
-uvicorn[standard]
-pydantic
-httpx
+uvicorn
+jinja2
+python-multipart
+pywebpush
+cryptography
