@@ -380,7 +380,6 @@
       `).join('') || '<div class="text-slate-400 text-sm p-4">Slip မရှိသေးပါ။</div>';
     }
 
-    // ---------- Notifications ----------
     async function ensureNotificationPermission() {
       if (!('Notification' in window)) return;
       if (Notification.permission === 'granted') {
@@ -431,12 +430,11 @@
       try {
         new Notification(title || 'ရွှေအိုး', {
           body: message || '',
-          icon: '/static/logo.jpg',
+          icon: '/static/icon-192.png',
         });
       } catch (e) {}
     }
 
-    // ---------- SSE ----------
     let sse = null;
     function setupSSE() {
       if (sse) sse.close();
@@ -462,10 +460,9 @@
       };
     }
 
-    // Service Worker registration
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
       });
     }
 
