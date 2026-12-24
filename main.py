@@ -1,3 +1,5 @@
+import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -10,9 +12,25 @@ from typing import List, Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+
+try:
+    from pywebpush import webpush, WebPushException
+    WEBPUSH_AVAILABLE = True
+except ImportError:
+    WEBPUSH_AVAILABLE = False
+    webpush = None
+    class WebPushException(Exception):
+        pass
+
+try:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    CRYPTO_AVAILABLE = True
+except ImportError:
+    CRYPTO_AVAILABLE = False
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -26,19 +44,16 @@ MIX_BONUS_RATE = 0.05
 YZM_TAX_RATE = 0.18
 BD_TAX_RATE = 0.05
 AUTO_DELETE_DAYS = 7
+MAX_BALANCE_LIMIT = 10_000_000  # 100 lakh MMK
 
 ADMIN_PIN = os.getenv("SHWEAOE_ADMIN_PIN", "ye+pan=shwepoehwlar")
 ADMIN_COOKIE_NAME = "shweaoe_admin_session"
 _ADMIN_TOKENS: set[str] = set()
+_subscribers: set[asyncio.Queue] = set()
 
 MYANMAR_DAYS = [
-    "တနင်္လာနေ့",
-    "အင်္ဂါနေ့",
-    "ဗုဒ္ဓဟူးနေ့",
-    "ကြာသပတေးနေ့",
-    "သောကြာနေ့",
-    "စနေနေ့",
-    "တနင်္ဂနွေနေ့",
+    "တနင်္လာနေ့", "အင်္ဂါနေ့", "ဗုဒ္ဓဟူးနေ့", "ကြာသပတေးနေ့",
+    "သောကြာနေ့", "စနေနေ့", "တနင်္ဂနွေနေ့",
 ]
 
 DEFAULT_RULES_MIX = (
@@ -59,6 +74,15 @@ app = FastAPI(title="ရွှေအိုး - Mix & BD Board")
 STATIC_DIR.mkdir(exist_ok=True)
 TEMPLATES_DIR.mkdir(exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+@app.middleware("http")
+async def no_cache_api(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+    return response
 
 
 def get_conn():
@@ -111,8 +135,7 @@ def format_myanmar_date_label(date_str: str) -> str:
             dt = datetime.strptime(date_str.strip(), "%d/%m/%Y")
         except ValueError:
             dt = datetime.now()
-    day_name = MYANMAR_DAYS[dt.weekday()]
-    return f"{dt.strftime('%d/%m/%Y')}({day_name})"
+    return f"{dt.strftime('%d/%m/%Y')}({MYANMAR_DAYS[dt.weekday()]})"
 
 
 def parse_match_line(line: str) -> dict:
@@ -173,7 +196,6 @@ def praise_message_for_payout(amount: float) -> str:
 def calc_yzm_legs(stake: float, legs: list[dict], tax_rate: float = YZM_TAX_RATE) -> dict:
     if stake <= 0 or not legs:
         return {"broken": False, "subtotal": 0.0, "tax": 0.0, "net": 0.0, "bonus": stake * MIX_BONUS_RATE}
-
     subtotal = float(stake)
     for leg in legs:
         outcome = (leg.get("outcome") or "PENDING").upper()
@@ -190,7 +212,6 @@ def calc_yzm_legs(stake: float, legs: list[dict], tax_rate: float = YZM_TAX_RATE
             subtotal *= 1.0
         else:
             subtotal *= 2.0
-
     tax = subtotal * tax_rate
     net = subtotal - tax
     return {
@@ -221,6 +242,97 @@ def validate_mix_legs(legs: list[dict], rules_text: str = "") -> list[str]:
         errors.append("စည်းကမ်းနှင့်မညီ၍ တင်မရပါ။")
     return errors
 
+
+# ---------- VAPID / Web Push ----------
+
+def _generate_vapid_keys() -> tuple[str, str]:
+    if not CRYPTO_AVAILABLE:
+        return "", ""
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    pem_private = private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+    public_bytes = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
+    )
+    public_b64 = base64.urlsafe_b64encode(public_bytes).rstrip(b"=").decode()
+    return pem_private, public_b64
+
+
+def get_or_create_vapid_keys(conn) -> tuple[str, str]:
+    r = conn.execute("SELECT value FROM settings WHERE key = 'vapid_private'").fetchone()
+    p = conn.execute("SELECT value FROM settings WHERE key = 'vapid_public'").fetchone()
+    if r and p and r["value"] and p["value"]:
+        return r["value"], p["value"]
+    priv, pub = _generate_vapid_keys()
+    if priv:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('vapid_private', ?)", (priv,))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('vapid_public', ?)", (pub,))
+    return priv, pub
+
+
+def _do_webpush_send(subs: list[dict], title: str, message: str, private_key: str) -> tuple[int, list[str]]:
+    if not WEBPUSH_AVAILABLE or not private_key:
+        return 0, []
+    payload = json.dumps({"title": title, "message": message})
+    vapid_claims = {"sub": "mailto:admin@shweaoe.local"}
+    sent = 0
+    dead = []
+    for sub in subs:
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": sub["endpoint"],
+                    "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
+                },
+                data=payload,
+                vapid_private_key=private_key,
+                vapid_claims=vapid_claims,
+                timeout=10,
+            )
+            sent += 1
+        except WebPushException as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code in (404, 410):
+                dead.append(sub["endpoint"])
+        except Exception:
+            pass
+    return sent, dead
+
+
+async def _broadcast_push(conn, title: str, message: str):
+    subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
+    if not subs:
+        return
+    priv, _ = get_or_create_vapid_keys(conn)
+    if not priv:
+        return
+    try:
+        sent, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv)
+        for ep in dead:
+            conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (ep,))
+    except Exception:
+        pass
+
+
+# ---------- SSE broadcast ----------
+
+async def broadcast_event(event: str, data: dict = None):
+    msg = f"event: {event}\ndata: {json.dumps(data or {})}\n\n"
+    dead = []
+    for q in list(_subscribers):
+        try:
+            q.put_nowait(msg)
+        except asyncio.QueueFull:
+            dead.append(q)
+    for q in dead:
+        _subscribers.discard(q)
+
+
+# ---------- DB init ----------
 
 def init_db():
     today_str = datetime.now().strftime("%Y-%m-%d")
@@ -324,7 +436,20 @@ def init_db():
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS push_subscriptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                endpoint TEXT UNIQUE NOT NULL,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL,
+                user_id INTEGER,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
 
+        # migrations (kept same as original)
         u_cols = _table_columns(conn, "users")
         if "password_hash" not in u_cols:
             conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
@@ -337,8 +462,7 @@ def init_db():
 
         r_cols = _table_columns(conn, "board_rows")
         for col, ddl in [
-            ("home_score", "INTEGER"),
-            ("away_score", "INTEGER"),
+            ("home_score", "INTEGER"), ("away_score", "INTEGER"),
             ("is_finished", "INTEGER NOT NULL DEFAULT 0"),
             ("slot_locked", "INTEGER NOT NULL DEFAULT 0"),
             ("external_fixture_id", "TEXT NOT NULL DEFAULT ''"),
@@ -374,6 +498,10 @@ def init_db():
             ],
         )
 
+        # Generate VAPID on first run
+        if CRYPTO_AVAILABLE:
+            get_or_create_vapid_keys(conn)
+
         if conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] == 0:
             conn.executemany(
                 "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?)",
@@ -404,9 +532,7 @@ def init_db():
 
         if conn.execute("SELECT COUNT(*) AS c FROM notifications").fetchone()["c"] == 0:
             add_notification(
-                conn,
-                "SYSTEM",
-                "ရွှေအိုး Board",
+                conn, "SYSTEM", "ရွှေအိုး Board",
                 f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
             )
 
@@ -415,6 +541,8 @@ def init_db():
 
 init_db()
 
+
+# ---------- Pydantic models ----------
 
 class AdminLoginRequest(BaseModel):
     pin: str
@@ -459,6 +587,11 @@ class AdjustBalanceRequest(BaseModel):
     detail: str = "Admin adjust"
 
 
+class SetBalanceRequest(BaseModel):
+    balance: float
+    note: Optional[str] = None
+
+
 class BulkAppendRequest(BaseModel):
     time_text: str = "22:00"
     bulk_text: str
@@ -469,6 +602,8 @@ class UpdateRowRequest(BaseModel):
     hdp_text: Optional[str] = None
     away_hdp_text: Optional[str] = None
     ou_text: Optional[str] = None
+    home: Optional[str] = None
+    away: Optional[str] = None
     home_score: Optional[int] = None
     away_score: Optional[int] = None
     is_finished: Optional[int] = None
@@ -498,6 +633,18 @@ class SettleSlipRequest(BaseModel):
     legs: Optional[List[LegItem]] = None
 
 
+class NotifyRequest(BaseModel):
+    title: str
+    message: str
+
+
+class PushSubscriptionRequest(BaseModel):
+    endpoint: str
+    keys: dict
+
+
+# ---------- HTML serving ----------
+
 def _serve_html(filename: str) -> HTMLResponse:
     path = TEMPLATES_DIR / filename
     if not path.exists():
@@ -515,6 +662,53 @@ def admin_portal():
     return _serve_html("admin.html")
 
 
+@app.get("/sw.js")
+def serve_sw():
+    path = STATIC_DIR / "sw.js"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="sw.js not found")
+    return FileResponse(
+        path, media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
+
+
+# ---------- SSE ----------
+
+@app.get("/api/events")
+async def sse_events(request: Request):
+    queue: asyncio.Queue = asyncio.Queue(maxsize=50)
+    _subscribers.add(queue)
+
+    async def event_generator():
+        try:
+            yield "event: connected\ndata: {}\n\n"
+            while True:
+                try:
+                    msg = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    yield msg
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                if await request.is_disconnected():
+                    break
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+        finally:
+            _subscribers.discard(queue)
+
+    return StreamingResponse(
+        event_generator(), media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache", "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ---------- Admin auth ----------
+
 @app.post("/api/admin/login")
 def api_admin_login(payload: AdminLoginRequest, request: Request, response: Response):
     if not secrets.compare_digest(payload.pin.strip(), ADMIN_PIN):
@@ -523,12 +717,8 @@ def api_admin_login(payload: AdminLoginRequest, request: Request, response: Resp
     _ADMIN_TOKENS.add(token)
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     response.set_cookie(
-        key=ADMIN_COOKIE_NAME,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=60 * 60 * 24 * 7,
+        key=ADMIN_COOKIE_NAME, value=token, httponly=True,
+        samesite="lax", secure=is_https, max_age=60 * 60 * 24 * 7,
     )
     return {"ok": True}
 
@@ -547,6 +737,8 @@ def api_admin_session(request: Request):
     return {"authenticated": _is_admin_request(request)}
 
 
+# ---------- Notifications ----------
+
 @app.get("/api/notifications")
 def api_notifications(limit: int = 20):
     with get_conn() as conn:
@@ -556,6 +748,8 @@ def api_notifications(limit: int = 20):
         ).fetchall()
     return [dict(r) for r in rows]
 
+
+# ---------- Boards ----------
 
 @app.get("/api/boards/{board_type}")
 def api_get_board(board_type: str, slot_time: Optional[str] = None):
@@ -578,12 +772,12 @@ def api_get_board(board_type: str, slot_time: Optional[str] = None):
     return {"meta": dict(meta), "rows": [dict(r) for r in rows]}
 
 
+# ---------- Users ----------
+
 @app.get("/api/users")
 def api_get_users():
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT id, username, balance, note FROM users ORDER BY id ASC"
-        ).fetchall()
+        rows = conn.execute("SELECT id, username, balance, note FROM users ORDER BY id ASC").fetchall()
     return [dict(r) for r in rows]
 
 
@@ -597,21 +791,18 @@ def api_user_login(payload: UserLoginRequest):
         ).fetchone()
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Username သို့မဟုတ် Password မှားယွင်းနေပါသည်။")
-    return {
-        "id": user["id"],
-        "username": user["username"],
-        "balance": user["balance"],
-        "note": user["note"],
-    }
+    return {"id": user["id"], "username": user["username"], "balance": user["balance"], "note": user["note"]}
 
 
 @app.post("/api/users")
-def api_create_user(payload: CreateUserRequest, _: None = Depends(require_admin)):
+async def api_create_user(payload: CreateUserRequest, _: None = Depends(require_admin)):
     username = payload.username.strip()
     if not username:
         raise HTTPException(status_code=400, detail="Username is required")
     if len(payload.password) < 4:
         raise HTTPException(status_code=400, detail="Password အနည်းဆုံး ၄ လုံး ထည့်ပါ။")
+    if payload.balance < 0 or payload.balance > MAX_BALANCE_LIMIT:
+        raise HTTPException(status_code=400, detail=f"Balance 0 မှ {MAX_BALANCE_LIMIT:,} ကျပ်အတွင်း ထည့်ပါ။")
     pw_hash = hash_password(payload.password)
     try:
         with get_conn() as conn:
@@ -620,29 +811,40 @@ def api_create_user(payload: CreateUserRequest, _: None = Depends(require_admin)
                 (username, pw_hash, float(payload.balance), payload.note.strip()),
             )
             record_ledger(conn, cur.lastrowid, "OPENING_BALANCE", float(payload.balance), "Account created")
-        return {"id": cur.lastrowid}
+            uid = cur.lastrowid
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=400, detail="Username ရှိပြီးသား ဖြစ်နေပါတယ်။")
+    await broadcast_event("user_updated", {"user_id": uid})
+    return {"id": uid}
+
+
+@app.delete("/api/users/{user_id}")
+async def api_delete_user(user_id: int, _: None = Depends(require_admin)):
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+    await broadcast_event("user_updated", {"deleted": user_id})
+    return {"ok": True}
 
 
 @app.post("/api/users/{user_id}/password")
-def api_reset_user_password(
+async def api_reset_user_password(
     user_id: int, payload: ResetUserPasswordRequest, _: None = Depends(require_admin)
 ):
     if len(payload.password) < 4:
         raise HTTPException(status_code=400, detail="Password အနည်းဆုံး ၄ လုံး ထည့်ပါ။")
     pw_hash = hash_password(payload.password)
     with get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id)
-        )
+        cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="User not found")
+    await broadcast_event("user_updated", {"user_id": user_id})
     return {"ok": True}
 
 
 @app.post("/api/users/{user_id}/balance")
-def api_adjust_balance(
+async def api_adjust_balance(
     user_id: int, payload: AdjustBalanceRequest, _: None = Depends(require_admin)
 ):
     entry_type = "MANUAL_TOPUP" if payload.delta >= 0 else "MANUAL_DEDUCT"
@@ -652,11 +854,34 @@ def api_adjust_balance(
         user = conn.execute(
             "SELECT id, username, balance, note FROM users WHERE id = ?", (user_id,)
         ).fetchone()
+    await broadcast_event("user_updated", {"user_id": user_id})
     return dict(user)
 
 
+@app.post("/api/users/{user_id}/set-balance")
+async def api_set_balance(
+    user_id: int, payload: SetBalanceRequest, _: None = Depends(require_admin)
+):
+    if payload.balance < 0 or payload.balance > MAX_BALANCE_LIMIT:
+        raise HTTPException(status_code=400, detail=f"Balance 0 မှ {MAX_BALANCE_LIMIT:,} ကျပ်အတွင်း ထည့်ပါ။")
+    with get_conn() as conn:
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        delta = payload.balance - float(user["balance"])
+        conn.execute("UPDATE users SET balance = ? WHERE id = ?", (payload.balance, user_id))
+        record_ledger(
+            conn, user_id, "ADMIN_SET_BALANCE", delta,
+            payload.note or f"Balance set to {payload.balance:,.0f}",
+        )
+    await broadcast_event("user_updated", {"user_id": user_id})
+    return {"ok": True, "balance": payload.balance}
+
+
+# ---------- Slips ----------
+
 @app.post("/api/slips")
-def api_place_slip(payload: PlaceSlipRequest):
+async def api_place_slip(payload: PlaceSlipRequest):
     mode = payload.mode.upper()
     stake = float(payload.stake)
     legs_dict = [l.model_dump() for l in payload.legs]
@@ -678,7 +903,6 @@ def api_place_slip(payload: PlaceSlipRequest):
             errs = validate_mix_legs(legs_dict, rules_text)
             if errs:
                 raise HTTPException(status_code=400, detail=" | ".join(errs))
-
             yzm = calc_yzm_legs(stake, legs_dict, YZM_TAX_RATE)
             bonus_amt = round(stake * MIX_BONUS_RATE, 2)
             gross_amt = yzm["subtotal"]
@@ -710,30 +934,22 @@ def api_place_slip(payload: PlaceSlipRequest):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', '', 0)
             """,
             (
-                payload.user_id,
-                now_str(),
-                slip_type,
-                stake,
-                bonus_amt,
-                gross_amt,
-                tax_amt,
-                net_amt,
-                json.dumps(legs_dict, ensure_ascii=False),
+                payload.user_id, now_str(), slip_type, stake, bonus_amt,
+                gross_amt, tax_amt, net_amt, json.dumps(legs_dict, ensure_ascii=False),
             ),
         )
+        slip_id = cur.lastrowid
         record_ledger(
-            conn,
-            payload.user_id,
-            "BET_DEBIT",
-            -stake,
-            f"Slip #{cur.lastrowid} ({slip_type}) stake deducted (Bonus display: {bonus_amt:,.0f})",
+            conn, payload.user_id, "BET_DEBIT", -stake,
+            f"Slip #{slip_id} ({slip_type}) stake deducted (Bonus display: {bonus_amt:,.0f})",
         )
 
+    await broadcast_event("slip_placed", {"slip_id": slip_id, "user_id": payload.user_id})
+    await broadcast_event("user_updated", {"user_id": payload.user_id})
+
     return {
-        "slip_id": cur.lastrowid,
-        "bonus_amount": bonus_amt,
-        "tax_amount": tax_amt,
-        "net_payout": net_amt,
+        "slip_id": slip_id, "bonus_amount": bonus_amt,
+        "tax_amount": tax_amt, "net_payout": net_amt,
     }
 
 
@@ -746,8 +962,7 @@ def api_get_slips(user_id: Optional[int] = Query(default=None)):
                 """
                 SELECT s.*, COALESCE(u.username, 'user01') AS username
                 FROM slips s LEFT JOIN users u ON s.user_id = u.id
-                WHERE s.user_id = ?
-                ORDER BY s.id DESC
+                WHERE s.user_id = ? ORDER BY s.id DESC
                 """,
                 (user_id,),
             ).fetchall()
@@ -767,6 +982,8 @@ def api_get_slips(user_id: Optional[int] = Query(default=None)):
     return result
 
 
+# ---------- Settings ----------
+
 @app.get("/api/admin/settings")
 def api_get_settings(_: None = Depends(require_admin)):
     with get_conn() as conn:
@@ -775,18 +992,14 @@ def api_get_settings(_: None = Depends(require_admin)):
 
 
 @app.post("/api/admin/settings")
-def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require_admin)):
+async def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require_admin)):
     with get_conn() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_url', ?)",
-            (payload.football_api_url.strip(),),
-        )
-        conn.execute(
-            "INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_key', ?)",
-            (payload.football_api_key.strip(),),
-        )
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_url', ?)", (payload.football_api_url.strip(),))
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_key', ?)", (payload.football_api_key.strip(),))
     return {"ok": True}
 
+
+# ---------- Score Sync ----------
 
 @app.post("/api/admin/sync-scores")
 async def api_sync_scores(_: None = Depends(require_admin)):
@@ -820,20 +1033,12 @@ async def api_sync_scores(_: None = Depends(require_admin)):
 
             row = None
             if ext_id:
-                row = conn.execute(
-                    "SELECT * FROM board_rows WHERE external_fixture_id = ?", (ext_id,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM board_rows WHERE external_fixture_id = ?", (ext_id,)).fetchone()
             if not row and home_name and away_name:
-                row = conn.execute(
-                    "SELECT * FROM board_rows WHERE home = ? AND away = ?", (home_name, away_name)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM board_rows WHERE home = ? AND away = ?", (home_name, away_name)).fetchone()
             if row:
                 conn.execute(
-                    """
-                    UPDATE board_rows
-                    SET home_score = ?, away_score = ?, is_finished = ?
-                    WHERE id = ?
-                    """,
+                    "UPDATE board_rows SET home_score = ?, away_score = ?, is_finished = ? WHERE id = ?",
                     (int(home_score), int(away_score), finished, row["id"]),
                 )
                 updated += 1
@@ -842,11 +1047,11 @@ async def api_sync_scores(_: None = Depends(require_admin)):
 
         if updated > 0:
             add_notification(
-                conn,
-                "SCORE_SYNC",
-                "Score Update",
+                conn, "SCORE_SYNC", "Score Update",
                 f"API မှ ပွဲစဉ် {updated} ပွဲ၏ Goal Score များ အလိုအလျောက် ဖြည့်သွင်းပြီးပါပြီ။",
             )
+
+    await broadcast_event("board_updated", {"count": updated})
     return {"updated": updated}
 
 
@@ -880,44 +1085,36 @@ def _auto_settle_bd_row(conn, row_id: int, home_score: int, away_score: int):
             conn.execute("UPDATE slips SET status = 'LOSE', settled_credited = 0 WHERE id = ?", (s["id"],))
 
 
+# ---------- Board row editing ----------
+
 @app.post("/api/admin/boards/{board_type}/bulk")
-def api_bulk_append(
-    board_type: str, payload: BulkAppendRequest, _: None = Depends(require_admin)
-):
+async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None = Depends(require_admin)):
     bt = board_type.upper()
     lines = [x.strip() for x in payload.bulk_text.splitlines() if x.strip()]
     if not lines:
         return {"added": 0}
+    added_rows = []
     with get_conn() as conn:
         max_ord = conn.execute(
             "SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)
         ).fetchone()["m"]
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
-            conn.execute(
+            cur = conn.execute(
                 """
                 INSERT INTO board_rows
                 (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    bt,
-                    max_ord + i + 1,
-                    payload.time_text.strip(),
-                    p["hdp_text"],
-                    p["home"],
-                    p["away"],
-                    p["away_hdp_text"],
-                    p["ou_text"],
-                ),
+                (bt, max_ord + i + 1, payload.time_text.strip(), p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
-    return {"added": len(lines)}
+            added_rows.append(cur.lastrowid)
+    await broadcast_event("board_updated", {"board": bt, "added": added_rows})
+    return {"added": len(lines), "row_ids": added_rows}
 
 
 @app.patch("/api/admin/boards/rows/{row_id}")
-def api_update_row(
-    row_id: int, payload: UpdateRowRequest, _: None = Depends(require_admin)
-):
+async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depends(require_admin)):
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
         if not row:
@@ -928,23 +1125,30 @@ def api_update_row(
             vals = list(fields.values()) + [row_id]
             conn.execute(f"UPDATE board_rows SET {sets} WHERE id = ?", vals)
         updated = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
-        if updated["board_type"] == "BD" and updated["is_finished"] and updated["home_score"] is not None and updated["away_score"] is not None:
+        if (
+            updated["board_type"] == "BD"
+            and updated["is_finished"]
+            and updated["home_score"] is not None
+            and updated["away_score"] is not None
+        ):
             _auto_settle_bd_row(conn, row_id, int(updated["home_score"]), int(updated["away_score"]))
-    return dict(updated)
+        result = dict(updated)
+    await broadcast_event("board_updated", {"row_id": row_id})
+    return result
 
 
 @app.delete("/api/admin/boards/rows/{row_id}")
-def api_delete_row(row_id: int, _: None = Depends(require_admin)):
+async def api_delete_row(row_id: int, _: None = Depends(require_admin)):
     with get_conn() as conn:
         conn.execute("DELETE FROM board_rows WHERE id = ?", (row_id,))
+    await broadcast_event("board_updated", {"deleted": row_id})
     return {"ok": True}
 
 
 @app.post("/api/admin/boards/{board_type}/publish")
-def api_publish_board(
-    board_type: str, payload: PublishBoardRequest, _: None = Depends(require_admin)
-):
+async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: None = Depends(require_admin)):
     bt = board_type.upper()
+    notif_payload = None
     with get_conn() as conn:
         board = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
         if not board:
@@ -956,50 +1160,45 @@ def api_publish_board(
             (board_date, rules_text, bt),
         )
         if bt == "BD" and payload.slot_time:
-            conn.execute(
-                "UPDATE board_rows SET slot_locked = 0 WHERE board_type = 'BD' AND time_text = ?",
-                (payload.slot_time.strip(),),
-            )
-            add_notification(
-                conn,
-                "BD_RELEASE",
-                "BD ကြေးထွက်ရှိပြီ",
-                f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ",
-            )
+            conn.execute("UPDATE board_rows SET slot_locked = 0 WHERE board_type = 'BD' AND time_text = ?", (payload.slot_time.strip(),))
+            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ")
+            notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ"}
         elif bt == "MIX":
             label = format_myanmar_date_label(board_date)
-            add_notification(
-                conn,
-                "MIX_RELEASE",
-                "မောင်းဇယား ထွက်ရှိပြီ",
-                f"{label} မောင်း ထွက်ရှိပါပြီ",
-            )
+            add_notification(conn, "MIX_RELEASE", "မောင်းဇယား ထွက်ရှိပြီ", f"{label} မောင်း ထွက်ရှိပါပြီ")
+            notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်း ထွက်ရှိပါပြီ"}
+        if notif_payload:
+            await _broadcast_push(conn, notif_payload["title"], notif_payload["message"])
+
+    await broadcast_event("board_updated", {"board": bt})
+    if notif_payload:
+        await broadcast_event("notification", notif_payload)
     return {"ok": True, "board_date": board_date}
 
 
 @app.post("/api/admin/bd-slots/lock")
-def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_admin)):
+async def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_admin)):
     slot = payload.slot_time.strip()
     locked_int = 1 if payload.locked else 0
+    notif_payload = None
     with get_conn() as conn:
-        conn.execute(
-            "UPDATE board_rows SET slot_locked = ? WHERE board_type = 'BD' AND time_text = ?",
-            (locked_int, slot),
-        )
+        conn.execute("UPDATE board_rows SET slot_locked = ? WHERE board_type = 'BD' AND time_text = ?", (locked_int, slot))
         if not payload.locked and payload.announce:
-            add_notification(
-                conn,
-                "BD_RELEASE",
-                "BD ကြေးထွက်ရှိပြီ",
-                f"{slot} BD ထွက်ရှိပါပြီ",
-            )
+            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{slot} BD ထွက်ရှိပါပြီ")
+            notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{slot} BD ထွက်ရှိပါပြီ"}
+        if notif_payload:
+            await _broadcast_push(conn, notif_payload["title"], notif_payload["message"])
+
+    await broadcast_event("board_updated", {"slot": slot, "locked": payload.locked})
+    if notif_payload:
+        await broadcast_event("notification", notif_payload)
     return {"ok": True, "slot_time": slot, "locked": payload.locked}
 
 
+# ---------- Slip settlement ----------
+
 @app.post("/api/slips/{slip_id}/settle")
-def api_settle_slip(
-    slip_id: int, payload: SettleSlipRequest, _: None = Depends(require_admin)
-):
+async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = Depends(require_admin)):
     new_status = payload.status.upper()
     with get_conn() as conn:
         slip = conn.execute("SELECT * FROM slips WHERE id = ?", (slip_id,)).fetchone()
@@ -1018,6 +1217,7 @@ def api_settle_slip(
             credited = 0
 
         praise = ""
+        result = {"ok": True, "status": new_status}
         if slip["slip_type"] == "MIX":
             yzm = calc_yzm_legs(stake, legs, YZM_TAX_RATE)
             if yzm["broken"] or new_status == "LOSE":
@@ -1025,9 +1225,8 @@ def api_settle_slip(
                     "UPDATE slips SET status = 'LOSE', legs_json = ?, gross_payout = 0, tax_amount = 0, net_payout = 0, praise_text = '', settled_credited = 0 WHERE id = ?",
                     (json.dumps(legs, ensure_ascii=False), slip_id),
                 )
-                return {"ok": True, "status": "LOSE"}
-
-            if new_status == "WIN":
+                result = {"ok": True, "status": "LOSE"}
+            elif new_status == "WIN":
                 net = yzm["net"]
                 praise = praise_message_for_payout(net)
                 if credited == 0:
@@ -1041,7 +1240,12 @@ def api_settle_slip(
                     """,
                     (json.dumps(legs, ensure_ascii=False), yzm["subtotal"], yzm["tax"], net, praise, slip_id),
                 )
-                return {"ok": True, "status": "WIN", "net_payout": net, "praise": praise}
+                result = {"ok": True, "status": "WIN", "net_payout": net, "praise": praise}
+            else:
+                conn.execute(
+                    "UPDATE slips SET status = ?, legs_json = ?, settled_credited = 0 WHERE id = ?",
+                    (new_status, json.dumps(legs, ensure_ascii=False), slip_id),
+                )
         else:
             bd = calc_bd_payout(stake, BD_TAX_RATE)
             if new_status == "WIN":
@@ -1053,10 +1257,61 @@ def api_settle_slip(
                     "UPDATE slips SET status = 'WIN', tax_amount = ?, net_payout = ?, settled_credited = 1 WHERE id = ?",
                     (bd["tax"], net, slip_id),
                 )
-                return {"ok": True, "status": "WIN", "net_payout": net}
+                result = {"ok": True, "status": "WIN", "net_payout": net}
+            else:
+                conn.execute(
+                    "UPDATE slips SET status = ?, legs_json = ?, settled_credited = 0 WHERE id = ?",
+                    (new_status, json.dumps(legs, ensure_ascii=False), slip_id),
+                )
 
+    await broadcast_event("slip_settled", {"slip_id": slip_id, "status": result.get("status")})
+    await broadcast_event("user_updated", {"user_id": user_id})
+    return result
+
+
+# ---------- Admin broadcast notification ----------
+
+@app.post("/api/admin/notify")
+async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_admin)):
+    title = payload.title.strip() or "ရွှေအိုး"
+    message = payload.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="Message is required")
+    with get_conn() as conn:
+        add_notification(conn, "ADMIN", title, message)
+        await _broadcast_push(conn, title, message)
+    await broadcast_event("notification", {"title": title, "message": message})
+    return {"ok": True}
+
+
+# ---------- Push subscription ----------
+
+@app.get("/api/push/vapid-public")
+def api_push_vapid_public():
+    with get_conn() as conn:
+        _, pub = get_or_create_vapid_keys(conn)
+    return Response(content=pub or "", media_type="text/plain")
+
+
+@app.post("/api/push/subscribe")
+async def api_push_subscribe(payload: PushSubscriptionRequest):
+    keys = payload.keys or {}
+    p256dh = keys.get("p256dh") or ""
+    auth = keys.get("auth") or ""
+    if not payload.endpoint or not p256dh or not auth:
+        raise HTTPException(status_code=400, detail="Invalid subscription")
+    with get_conn() as conn:
         conn.execute(
-            "UPDATE slips SET status = ?, legs_json = ?, settled_credited = 0 WHERE id = ?",
-            (new_status, json.dumps(legs, ensure_ascii=False), slip_id),
+            "INSERT OR REPLACE INTO push_subscriptions (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?)",
+            (payload.endpoint, p256dh, auth, now_str()),
         )
-    return {"ok": True, "status": new_status}
+    return {"ok": True}
+
+
+@app.post("/api/push/unsubscribe")
+async def api_push_unsubscribe(payload: dict):
+    endpoint = payload.get("endpoint") or ""
+    if endpoint:
+        with get_conn() as conn:
+            conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+    return {"ok": True}
