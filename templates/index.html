@@ -3,488 +3,203 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ရွှေအိုး · 555 Mix & BD Board</title>
-  <link rel="manifest" href="/static/manifest.json" />
-  <meta name="theme-color" content="#10b981" />
-  <link rel="apple-touch-icon" href="/static/logo.jpg" />
+  <title>ရွှေအိုး · Admin Panel</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <style>
-    body {
-      background:
-        radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.14), transparent 36%),
-        radial-gradient(circle at 90% 10%, rgba(56, 189, 248, 0.12), transparent 34%),
-        #090d14;
-      color: #e6edf3;
-      font-family: 'Inter', sans-serif;
-    }
-    .tab-active {
-      background: linear-gradient(135deg, #34d399, #10b981);
-      color: #06281e;
-    }
-  </style>
 </head>
-<body class="min-h-screen p-4 md:p-6">
-  <div class="max-w-7xl mx-auto">
-    <!-- Header Banner with Logo -->
-    <div class="flex items-center gap-4 bg-slate-900/90 border border-slate-700/70 rounded-2xl p-4 mb-5">
-      <img
-        src="/static/logo.jpg"
-        alt="ရွှေအိုး Logo"
-        onerror="this.style.display='none'"
-        class="w-12 h-12 rounded-xl object-cover border border-amber-400/50 shrink-0"
-      />
-      <div>
-        <h1 class="text-xl md:text-2xl font-extrabold bg-gradient-to-r from-white via-emerald-300 to-amber-400 bg-clip-text text-transparent">
-          ရွှေအိုး · 555 MIX & BD BOARD
-        </h1>
-        <p class="text-xs text-slate-400">မောင်းဇယား · BD ဇယား · FastAPI Web App · User Balance Ledger</p>
+<body class="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+    <div class="flex flex-wrap justify-between items-center bg-slate-900 border border-slate-700 rounded-2xl p-4">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.jpg" class="w-10 h-10 rounded-lg object-cover" />
+        <h1 class="text-xl font-extrabold text-amber-300">ရွှေအိုး · Admin Console</h1>
+      </div>
+      <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal ကြည့်ရန်</a>
+    </div>
+
+    <!-- #15, #17 Football Data API -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Football Data API (Auto Goal Score Sync)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <input id="apiUrl" type="text" placeholder="API Endpoint URL" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <input id="apiKey" type="text" placeholder="API Key (optional)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <div class="flex gap-2">
+          <button onclick="saveApiConfig()" class="bg-sky-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Save API</button>
+          <button onclick="syncScores()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Sync Scores</button>
+        </div>
       </div>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <!-- Left Sidebar: Bet Slip -->
-      <div class="lg:col-span-3 space-y-4">
-        <div class="bg-slate-900/90 border border-slate-700/70 rounded-2xl p-4 space-y-3">
-          <div>
-            <label class="text-xs text-slate-400 font-bold block mb-1">User Account</label>
-            <select
-              id="activeUserSelect"
-              onchange="updateActiveUserCard()"
-              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-2 text-sm text-white"
-            ></select>
-          </div>
-
-          <div class="bg-emerald-500/10 border border-emerald-400/30 rounded-xl p-3">
-            <div class="text-[11px] text-slate-400">ACTIVE USER</div>
-            <div id="activeUserName" class="font-bold text-base">-</div>
-            <div id="activeUserBal" class="text-emerald-300 font-extrabold text-lg">0 ကျပ်</div>
-          </div>
-
-          <div class="flex gap-2">
-            <button
-              id="modeMixBtn"
-              onclick="setMode('MIX')"
-              class="flex-1 py-2 rounded-lg text-xs font-bold tab-active"
-            >
-              မောင်း (3–7)
-            </button>
-            <button
-              id="modeSingleBtn"
-              onclick="setMode('SINGLE')"
-              class="flex-1 py-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600"
-            >
-              BD (1 သင်း)
-            </button>
-          </div>
-
-          <div id="slipLegs" class="space-y-2 text-xs"></div>
-
-          <div>
-            <label class="text-xs text-slate-400 block mb-1">လောင်းကြေး (Max 100,000)</label>
-            <input
-              id="stakeInput"
-              type="number"
-              value="10000"
-              min="1000"
-              max="100000"
-              step="5000"
-              oninput="renderSlipSummary()"
-              class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-white"
-            />
-          </div>
-
-          <div class="text-xs space-y-1 text-slate-300 bg-slate-950/60 rounded-xl p-3 border border-slate-800">
-            <div class="flex justify-between"><span>Gross:</span><strong id="grossOut">0</strong></div>
-            <div id="taxRow" class="flex justify-between"><span>အကောက် 20%:</span><strong id="taxOut">-0</strong></div>
-            <div class="flex justify-between text-emerald-300">
-              <span>(+) ခန့်မှန်း:</span><strong id="netOut">0 ကျပ်</strong>
-            </div>
-          </div>
-
-          <div id="slipError" class="text-xs text-red-400 bg-red-950/40 border border-red-700/50 rounded-lg p-2 hidden"></div>
-
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              onclick="placeSlip()"
-              class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 rounded-lg text-sm"
-            >
-              ဘောင်ချာတင်
-            </button>
-            <button
-              onclick="clearSlip()"
-              class="bg-slate-700 hover:bg-slate-600 text-white font-bold py-2 rounded-lg text-sm"
-            >
-              ရှင်းမည်
-            </button>
-          </div>
+    <!-- #18, #19 Publish & BD Slot Lock -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-amber-300">မောင်းဇယား ထည့်သွင်း & ထုတ်ပြန်ရန် (#19)</h2>
+        <div class="flex gap-2">
+          <input id="mixDate" type="date" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+          <input id="mixTime" type="text" value="22:00" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm w-28" />
+        </div>
+        <textarea id="mixBulk" rows="4" placeholder="PSG 1-50 vs လိုင်ယွန်/4+20" class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex gap-2">
+          <button onclick="bulkAdd('MIX')" class="bg-slate-700 font-bold px-4 py-2 rounded-lg text-sm">ပွဲထည့်မည်</button>
+          <button onclick="publishMix()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">မောင်း ထွက်ရှိကြောင်း ပို့မည်</button>
         </div>
       </div>
 
-      <!-- Main Area -->
-      <div class="lg:col-span-9 space-y-4">
-        <div class="flex flex-wrap gap-2 bg-slate-900/90 p-2 rounded-xl border border-slate-700/70">
-          <button onclick="switchTab('boards')" id="tab-boards" class="px-4 py-2 rounded-lg text-sm font-bold tab-active">
-            ဇယားများ
-          </button>
-          <button onclick="switchTab('admin')" id="tab-admin" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-300">
-            ပွဲထည့်ရန်
-          </button>
-          <button onclick="switchTab('users')" id="tab-users" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-300">
-            Users & Balance
-          </button>
-          <button onclick="switchTab('history')" id="tab-history" class="px-4 py-2 rounded-lg text-sm font-bold text-slate-300">
-            ဘောင်ချာမှတ်တမ်း
-          </button>
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sky-300">BD Slot Lock / Release & Notification (#18)</h2>
+        <textarea id="bdBulk" rows="3" placeholder="7:00 ပွဲများ ထည့်ရန်..." class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex flex-wrap gap-2 items-center">
+          <select id="bdSlot" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm">
+            <option value="7:00">7:00</option>
+            <option value="8:30">8:30</option>
+            <option value="10:00">10:00</option>
+          </select>
+          <button onclick="bulkAdd('BD')" class="bg-slate-700 font-bold px-3 py-2 rounded-lg text-sm">BD ပွဲထည့်</button>
+          <button onclick="setBdLock(true)" class="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Lock (Update)</button>
+          <button onclick="setBdLock(false)" class="bg-emerald-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Release & Notify</button>
         </div>
-
-        <!-- Tab: Boards -->
-        <div id="panel-boards" class="space-y-4">
-          <div id="board-MIX"></div>
-          <div id="board-BD"></div>
-        </div>
-
-        <!-- Tab: Admin -->
-        <div id="panel-admin" class="hidden space-y-4">
-          <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
-            <h3 class="font-bold text-emerald-300">Bulk Paste Helper (ဥပမာ: `PSG 1-50 vs လိုင်ယွန်/4+20`)</h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <select id="bulkBoardType" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm">
-                <option value="MIX">MIX (မောင်းဇယား)</option>
-                <option value="BD">BD (BD ဇယား)</option>
-              </select>
-              <input
-                id="bulkTime"
-                type="text"
-                value="22:00"
-                placeholder="အချိန် (ဥပမာ 22:00)"
-                class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm"
-              />
-            </div>
-            <textarea
-              id="bulkText"
-              rows="5"
-              placeholder="တစ်ကြောင်း တစ်ပွဲ ထည့်ပါ..."
-              class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"
-            ></textarea>
-            <button
-              onclick="bulkAppend()"
-              class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm"
-            >
-              ဇယားထဲ ထည့်မည်
-            </button>
-          </div>
-        </div>
-
-        <!-- Tab: Users -->
-        <div id="panel-users" class="hidden space-y-4">
-          <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-4 gap-2">
-            <input id="newUName" type="text" placeholder="Username" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
-            <input id="newUBal" type="number" value="100000" placeholder="Balance" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
-            <input id="newUNote" type="text" placeholder="မှတ်ချက်" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
-            <button onclick="createUser()" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold p-2 rounded-lg text-sm">
-              Account ဖွင့်မည်
-            </button>
-          </div>
-          <div id="usersList" class="space-y-2"></div>
-        </div>
-
-        <!-- Tab: History -->
-        <div id="panel-history" class="hidden space-y-3"></div>
       </div>
+    </div>
+
+    <!-- Users -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Users & Balance</h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+        <input id="uName" placeholder="Username" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uBal" type="number" value="100000" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uNote" placeholder="Note" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <button onclick="createUser()" class="bg-emerald-500 text-slate-950 font-bold rounded-lg p-2 text-sm">Create User</button>
+      </div>
+      <div id="usersBox" class="space-y-2 text-sm"></div>
+    </div>
+
+    <!-- Slips YZM Settlement -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-amber-300">Slips Settlement (YZM Legs)</h2>
+      <div id="slipsBox" class="space-y-3"></div>
     </div>
   </div>
 
   <script>
-    let users = [];
-    let selectedLegs = [];
-    let currentMode = 'MIX';
+    async function loadAdmin() {
+      const cfg = await (await fetch('/api/admin/settings')).json();
+      document.getElementById('apiUrl').value = cfg.football_api_url || '';
+      document.getElementById('apiKey').value = cfg.football_api_key || '';
 
-    function escHtml(val) {
-      return String(val ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
+      const board = await (await fetch('/api/boards/MIX')).json();
+      document.getElementById('mixDate').value = board.meta.board_date;
 
-    async function loadAll() {
-      await Promise.all([loadUsers(), loadBoard('MIX'), loadBoard('BD'), loadSlips()]);
-    }
-
-    function switchTab(name) {
-      ['boards', 'admin', 'users', 'history'].forEach((t) => {
-        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== name);
-        const btn = document.getElementById(`tab-${t}`);
-        btn.className =
-          t === name
-            ? 'px-4 py-2 rounded-lg text-sm font-bold tab-active'
-            : 'px-4 py-2 rounded-lg text-sm font-bold text-slate-300';
-      });
-    }
-
-    function setMode(mode) {
-      currentMode = mode;
-      if (mode === 'SINGLE' && selectedLegs.length > 1) {
-        selectedLegs = selectedLegs.slice(0, 1);
-      }
-      document.getElementById('modeMixBtn').className =
-        mode === 'MIX'
-          ? 'flex-1 py-2 rounded-lg text-xs font-bold tab-active'
-          : 'flex-1 py-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600';
-      document.getElementById('modeSingleBtn').className =
-        mode === 'SINGLE'
-          ? 'flex-1 py-2 rounded-lg text-xs font-bold tab-active'
-          : 'flex-1 py-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600';
-      document.getElementById('taxRow').classList.toggle('hidden', mode === 'SINGLE');
-      renderSlipSummary();
-    }
-
-    function updateActiveUserCard() {
-      const sel = document.getElementById('activeUserSelect');
-      const u = users.find((x) => Number(x.id) === Number(sel.value));
-      document.getElementById('activeUserName').innerText = u ? u.username : '-';
-      document.getElementById('activeUserBal').innerText = `${Number(u ? u.balance : 0).toLocaleString()} ကျပ်`;
-    }
-
-    async function loadUsers() {
-      const res = await fetch('/api/users');
-      users = await res.json();
-      const sel = document.getElementById('activeUserSelect');
-      const prev = sel.value;
-      sel.innerHTML = users
-        .map((u) => `<option value="${u.id}">${escHtml(u.username)} (${Number(u.balance).toLocaleString()} ကျပ်)</option>`)
-        .join('');
-      if (prev && users.some((u) => String(u.id) === String(prev))) sel.value = prev;
-      updateActiveUserCard();
-
-      document.getElementById('usersList').innerHTML = users
-        .map(
-          (u) => `
-          <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div class="font-bold">${escHtml(u.username)} <span class="text-xs text-slate-400 ml-2">${escHtml(u.note)}</span></div>
-              <div class="text-emerald-300 font-bold">${Number(u.balance).toLocaleString()} ကျပ်</div>
-            </div>
-            <div class="flex gap-2">
-              <button onclick="adjustBalance(${u.id}, 50000)" class="bg-emerald-600 px-3 py-1 rounded text-xs font-bold">+50,000</button>
-              <button onclick="adjustBalance(${u.id}, -50000)" class="bg-red-600 px-3 py-1 rounded text-xs font-bold">-50,000</button>
-            </div>
-          </div>`
-        )
-        .join('');
-    }
-
-    async function loadBoard(type) {
-      const res = await fetch(`/api/boards/${type}`);
-      if (!res.ok) return;
-      const { meta, rows } = await res.json();
-      const trs = rows
-        .map((r) => {
-          const hOdds = Number(r.home_odds || 1.9);
-          const aOdds = Number(r.away_odds || 1.9);
-          const oOdds = Number(r.over_odds || 1.9);
-          const uOdds = Number(r.under_odds || 1.9);
-          return `
-          <tr class="border-b border-slate-300 text-slate-900 text-xs md:text-sm">
-            <td class="p-2 text-center font-bold">${escHtml(r.time_text)}</td>
-            <td class="p-2 text-center font-bold bg-slate-100">${escHtml(r.hdp_text)}</td>
-            <td class="p-2 text-right font-bold">
-              <button onclick="toggleLeg('${type}_${r.id}_HDP_H','${type}_${r.id}','HDP','${escHtml(type)} ${escHtml(r.home)} (${escHtml(r.hdp_text)})',${hOdds})" class="hover:underline">
-                ${escHtml(r.home)}
-              </button>
-            </td>
-            <td class="p-2 text-left font-bold">
-              <button onclick="toggleLeg('${type}_${r.id}_HDP_A','${type}_${r.id}','HDP','${escHtml(type)} ${escHtml(r.away)}',${aOdds})" class="hover:underline">
-                ${escHtml(r.away)}
-              </button>
-            </td>
-            <td class="p-2 text-center font-bold bg-slate-50">${escHtml(r.away_hdp_text || '-')}</td>
-            <td class="p-2 text-center font-bold bg-slate-200">
-              <button onclick="toggleLeg('${type}_${r.id}_OU_O','${type}_${r.id}','OU','${escHtml(type)} ${escHtml(r.home)} Over (${escHtml(r.ou_text)})',${oOdds})" class="hover:underline">Over</button>
-              <span class="mx-1">${escHtml(r.ou_text)}</span>
-              <button onclick="toggleLeg('${type}_${r.id}_OU_U','${type}_${r.id}','OU','${escHtml(type)} ${escHtml(r.home)} Under (${escHtml(r.ou_text)})',${uOdds})" class="hover:underline">Under</button>
-            </td>
-          </tr>`;
-        })
-        .join('');
-
-      document.getElementById(`board-${type}`).innerHTML = `
-        <div class="bg-slate-50 border border-slate-700 rounded-xl overflow-hidden shadow-lg">
-          <div class="bg-slate-900 text-white px-4 py-2 flex justify-between items-center font-extrabold">
-            <span>${escHtml(meta.title)}</span>
-            <span class="bg-emerald-500 text-slate-950 text-xs px-3 py-0.5 rounded-full">Date: ${escHtml(meta.board_date)}</span>
+      const users = await (await fetch('/api/users')).json();
+      document.getElementById('usersBox').innerHTML = users.map((u) => `
+        <div class="flex justify-between items-center bg-slate-800 px-3 py-2 rounded-lg">
+          <span><strong>${u.username}</strong> — ${Number(u.balance).toLocaleString()} ကျပ်</span>
+          <div class="flex gap-2">
+            <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
+            <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full border-collapse">
-              <thead class="bg-slate-200 text-slate-900 text-xs">
-                <tr>
-                  <th class="p-2 border border-slate-400">အချိန်</th>
-                  <th class="p-2 border border-slate-400">ပေါက်ကြေး</th>
-                  <th class="p-2 border border-slate-400">အိမ်ကွင်း</th>
-                  <th class="p-2 border border-slate-400">အဝေးကွင်း</th>
-                  <th class="p-2 border border-slate-400">အဝေးပေါက်</th>
-                  <th class="p-2 border border-slate-400">ဂိုးပေါင်း</th>
-                </tr>
-              </thead>
-              <tbody>${trs || '<tr><td colspan="6" class="p-4 text-center text-slate-500">ပွဲစဉ် မရှိသေးပါ</td></tr>'}</tbody>
-            </table>
+        </div>
+      `).join('');
+
+      const slips = await (await fetch('/api/slips')).json();
+      document.getElementById('slipsBox').innerHTML = slips.map((s) => `
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
+          <div class="flex justify-between font-bold">
+            <span>#${s.id} · ${s.username} · ${s.slip_type} · Stake ${Number(s.stake).toLocaleString()}</span>
+            <span>${s.status}</span>
           </div>
-          <div class="bg-slate-200 text-slate-900 text-xs p-3 whitespace-pre-line border-t border-slate-400">${escHtml(meta.rules_text)}</div>
-        </div>`;
+          ${(s.legs || []).map((l, i) => `
+            <div class="flex flex-wrap gap-2 items-center bg-slate-900 p-2 rounded">
+              <span class="flex-1">${l.label}</span>
+              <select id="out_${s.id}_${i}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1">
+                ${['PENDING','WIN','LOSE','DRAW','PLUS_PCT','MINUS_PCT'].map((o) => `<option ${l.outcome===o?'selected':''}>${o}</option>`).join('')}
+              </select>
+              <input id="pct_${s.id}_${i}" type="number" value="${l.pct || 0}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-20" placeholder="%" />
+            </div>
+          `).join('')}
+          <div class="flex gap-2">
+            <button onclick="settle(${s.id},'WIN')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded">WIN (YZM)</button>
+            <button onclick="settle(${s.id},'LOSE')" class="bg-red-600 font-bold px-3 py-1 rounded">LOSE</button>
+            <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
+          </div>
+        </div>
+      `).join('');
     }
 
-    function toggleLeg(key, row_id, market, label, odds) {
-      const idx = selectedLegs.findIndex((x) => x.key === key);
-      if (idx >= 0) {
-        selectedLegs.splice(idx, 1);
-      } else {
-        selectedLegs = selectedLegs.filter((x) => x.row_id !== row_id);
-        if (currentMode === 'SINGLE') {
-          selectedLegs = [{ key, row_id, market, label, odds }];
-        } else {
-          if (selectedLegs.length >= 7) return alert('မောင်းအတွက် အများဆုံး 7 သင်းသာ ရွေးနိုင်ပါသည်။');
-          selectedLegs.push({ key, row_id, market, label, odds });
-        }
-      }
-      renderSlipSummary();
-    }
-
-    function renderSlipSummary() {
-      document.getElementById('slipLegs').innerHTML = selectedLegs
-        .map(
-          (l, i) => `
-          <div class="flex justify-between items-center bg-slate-800 px-2.5 py-1.5 rounded-lg">
-            <span>${i + 1}. ${escHtml(l.label)}</span>
-            <button onclick="selectedLegs.splice(${i},1);renderSlipSummary()" class="text-red-400 font-bold ml-2">X</button>
-          </div>`
-        )
-        .join('');
-
-      const stake = Number(document.getElementById('stakeInput').value || 0);
-      let gross = 0, tax = 0, net = 0;
-      if (selectedLegs.length > 0 && stake > 0) {
-        if (currentMode === 'SINGLE') {
-          gross = stake * Number(selectedLegs[0].odds);
-          net = gross;
-        } else {
-          gross = selectedLegs.reduce((acc, l) => acc * Number(l.odds), stake);
-          tax = gross * 0.2;
-          net = gross - tax;
-        }
-      }
-      document.getElementById('grossOut').innerText = Math.round(gross).toLocaleString();
-      document.getElementById('taxOut').innerText = '-' + Math.round(tax).toLocaleString();
-      document.getElementById('netOut').innerText = `${Math.round(net).toLocaleString()} ကျပ်`;
-    }
-
-    function clearSlip() {
-      selectedLegs = [];
-      document.getElementById('slipError').classList.add('hidden');
-      renderSlipSummary();
-    }
-
-    async function placeSlip() {
-      const user_id = Number(document.getElementById('activeUserSelect').value);
-      const stake = Number(document.getElementById('stakeInput').value || 0);
-      const errEl = document.getElementById('slipError');
-      errEl.classList.add('hidden');
-
-      const res = await fetch('/api/slips', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id, mode: currentMode, stake, legs: selectedLegs }),
+    async function saveApiConfig() {
+      await fetch('/api/admin/settings', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ football_api_url: apiUrl.value, football_api_key: apiKey.value })
       });
-      if (!res.ok) {
-        const err = await res.json();
-        errEl.innerText = err.detail || 'Error';
-        errEl.classList.remove('hidden');
-        return;
-      }
-      clearSlip();
-      await loadAll();
-      alert('ဘောင်ချာတင်ပြီးပါပြီ။');
+      alert('API Saved');
+    }
+
+    async function syncScores() {
+      const res = await fetch('/api/admin/sync-scores', { method: 'POST' });
+      const d = await res.json();
+      alert(d.detail || `Updated: ${d.updated}`);
+      loadAdmin();
+    }
+
+    async function bulkAdd(bt) {
+      const time_text = bt === 'MIX' ? mixTime.value : bdSlot.value;
+      const bulk_text = bt === 'MIX' ? mixBulk.value : bdBulk.value;
+      await fetch(`/api/admin/boards/${bt}/bulk`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ time_text, bulk_text })
+      });
+      alert('Added');
+    }
+
+    async function publishMix() {
+      await fetch('/api/admin/boards/MIX/publish', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ board_date: mixDate.value })
+      });
+      alert('မောင်း ထွက်ရှိကြောင်း Notification ပို့ပြီးပါပြီ။');
+    }
+
+    async function setBdLock(locked) {
+      await fetch('/api/admin/bd-slots/lock', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ slot_time: bdSlot.value, locked, announce: !locked })
+      });
+      alert(locked ? 'Locked' : 'Released & Notified');
     }
 
     async function createUser() {
-      const username = document.getElementById('newUName').value;
-      const balance = Number(document.getElementById('newUBal').value || 0);
-      const note = document.getElementById('newUNote').value;
-      const res = await fetch('/api/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, balance, note }),
+      await fetch('/api/users', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ username: uName.value, balance: Number(uBal.value||0), note: uNote.value })
       });
-      if (!res.ok) return alert((await res.json()).detail);
-      document.getElementById('newUName').value = '';
-      document.getElementById('newUNote').value = '';
-      await loadUsers();
+      uName.value = ''; uNote.value = '';
+      loadAdmin();
     }
 
-    async function adjustBalance(uid, delta) {
-      await fetch(`/api/users/${uid}/balance`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ delta, detail: 'Quick adjust' }),
+    async function adjBal(id, delta) {
+      await fetch(`/api/users/${id}/balance`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ delta, detail: 'Admin panel adjust' })
       });
-      await loadUsers();
+      loadAdmin();
     }
 
-    async function bulkAppend() {
-      const bt = document.getElementById('bulkBoardType').value;
-      const time_text = document.getElementById('bulkTime').value;
-      const bulk_text = document.getElementById('bulkText').value;
-      await fetch(`/api/boards/${bt}/bulk`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ time_text, bulk_text }),
+    async function settle(slipId, status) {
+      const slips = await (await fetch('/api/slips')).json();
+      const s = slips.find((x) => x.id === slipId);
+      const legs = (s.legs || []).map((l, i) => ({
+        ...l,
+        outcome: document.getElementById(`out_${slipId}_${i}`)?.value || l.outcome || 'PENDING',
+        pct: Number(document.getElementById(`pct_${slipId}_${i}`)?.value || 0),
+      }));
+      const res = await fetch(`/api/slips/${slipId}/settle`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ status, legs })
       });
-      document.getElementById('bulkText').value = '';
-      await loadBoard(bt);
-      alert('ပွဲစဉ်များ ထည့်ပြီးပါပြီ။');
+      const d = await res.json();
+      alert(d.praise ? `${status}: ${d.praise}` : `Status: ${d.status}`);
+      loadAdmin();
     }
 
-    async function loadSlips() {
-      const res = await fetch('/api/slips');
-      const slips = await res.json();
-      document.getElementById('panel-history').innerHTML = slips
-        .map(
-          (s) => `
-          <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2">
-            <div class="flex flex-wrap justify-between text-sm">
-              <span><strong>#${s.id}</strong> · ${escHtml(s.username)} <span class="px-2 py-0.5 rounded-full bg-slate-800 text-xs">${escHtml(s.slip_type)}</span></span>
-              <span class="text-xs text-slate-400">${escHtml(s.created_at)} · <strong>${escHtml(s.status)}</strong></span>
-            </div>
-            <div class="text-xs text-slate-300">${(s.legs || []).map((l) => `• ${escHtml(l.label)}`).join('<br>')}</div>
-            <div class="flex flex-wrap justify-between items-center pt-1 gap-2">
-              <div class="text-xs">Stake: <strong>${Number(s.stake).toLocaleString()}</strong> | (+) Win: <strong class="text-emerald-300">${Number(s.net_payout).toLocaleString()}</strong></div>
-              <div class="flex gap-2">
-                <button onclick="settleSlip(${s.id},'WIN')" class="bg-emerald-600 px-3 py-1 rounded text-xs font-bold">WIN</button>
-                <button onclick="settleSlip(${s.id},'LOSE')" class="bg-red-600 px-3 py-1 rounded text-xs font-bold">LOSE</button>
-                <button onclick="settleSlip(${s.id},'PENDING')" class="bg-amber-600 px-3 py-1 rounded text-xs font-bold">PENDING</button>
-              </div>
-            </div>
-          </div>`
-        )
-        .join('');
-    }
-
-    async function settleSlip(id, status) {
-      await fetch(`/api/slips/${id}/settle`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-      await loadAll();
-    }
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/static/sw.js').catch(() => {});
-      });
-    }
-
-    loadAll();
+    loadAdmin();
   </script>
 </body>
 </html>
