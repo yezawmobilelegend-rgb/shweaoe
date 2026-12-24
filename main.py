@@ -1,12 +1,15 @@
+import hashlib
 import json
+import os
 import re
+import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -23,6 +26,10 @@ MIX_BONUS_RATE = 0.05
 YZM_TAX_RATE = 0.18
 BD_TAX_RATE = 0.05
 AUTO_DELETE_DAYS = 7
+
+ADMIN_PIN = os.getenv("SHWEAOE_ADMIN_PIN", "ye+pan=shwepoehwlar")
+ADMIN_COOKIE_NAME = "shweaoe_admin_session"
+_ADMIN_TOKENS: set[str] = set()
 
 MYANMAR_DAYS = [
     "တနင်္လာနေ့",
@@ -66,6 +73,34 @@ def _table_columns(conn, table: str) -> set[str]:
 
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+    return f"{salt}${digest}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    salt, expected = stored_hash.split("$", 1)
+    actual = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
+    return secrets.compare_digest(actual, expected)
+
+
+def _is_admin_request(request: Request) -> bool:
+    token = request.cookies.get(ADMIN_COOKIE_NAME)
+    return bool(token and token in _ADMIN_TOKENS)
+
+
+def require_admin(request: Request):
+    if not _is_admin_request(request):
+        raise HTTPException(status_code=401, detail="Admin Password လိုအပ်ပါသည်။")
 
 
 def format_myanmar_date_label(date_str: str) -> str:
@@ -195,6 +230,7 @@ def init_db():
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL DEFAULT '',
                 balance REAL NOT NULL DEFAULT 0,
                 note TEXT NOT NULL DEFAULT ''
             )
@@ -289,6 +325,10 @@ def init_db():
             """
         )
 
+        u_cols = _table_columns(conn, "users")
+        if "password_hash" not in u_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
+
         b_cols = _table_columns(conn, "boards")
         if "is_locked" not in b_cols:
             conn.execute("ALTER TABLE boards ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0")
@@ -336,8 +376,11 @@ def init_db():
 
         if conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] == 0:
             conn.executemany(
-                "INSERT INTO users (username, balance, note) VALUES (?, ?, ?)",
-                [("user01", 500000, "Demo account"), ("user02", 250000, "Demo account")],
+                "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?)",
+                [
+                    ("user01", hash_password("123456"), 500000, "Demo account (pass: 123456)"),
+                    ("user02", hash_password("123456"), 250000, "Demo account (pass: 123456)"),
+                ],
             )
 
         if conn.execute("SELECT COUNT(*) AS c FROM board_rows").fetchone()["c"] == 0:
@@ -373,6 +416,10 @@ def init_db():
 init_db()
 
 
+class AdminLoginRequest(BaseModel):
+    pin: str
+
+
 class LegItem(BaseModel):
     key: str
     row_id: str
@@ -393,8 +440,18 @@ class PlaceSlipRequest(BaseModel):
 
 class CreateUserRequest(BaseModel):
     username: str
+    password: str
     balance: float = 0.0
     note: str = ""
+
+
+class ResetUserPasswordRequest(BaseModel):
+    password: str
+
+
+class UserLoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class AdjustBalanceRequest(BaseModel):
@@ -458,6 +515,38 @@ def admin_portal():
     return _serve_html("admin.html")
 
 
+@app.post("/api/admin/login")
+def api_admin_login(payload: AdminLoginRequest, request: Request, response: Response):
+    if not secrets.compare_digest(payload.pin.strip(), ADMIN_PIN):
+        raise HTTPException(status_code=401, detail="Admin Password မှားယွင်းနေပါသည်။")
+    token = secrets.token_urlsafe(32)
+    _ADMIN_TOKENS.add(token)
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    response.set_cookie(
+        key=ADMIN_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        max_age=60 * 60 * 24 * 7,
+    )
+    return {"ok": True}
+
+
+@app.post("/api/admin/logout")
+def api_admin_logout(request: Request, response: Response):
+    token = request.cookies.get(ADMIN_COOKIE_NAME)
+    if token:
+        _ADMIN_TOKENS.discard(token)
+    response.delete_cookie(ADMIN_COOKIE_NAME)
+    return {"ok": True}
+
+
+@app.get("/api/admin/session")
+def api_admin_session(request: Request):
+    return {"authenticated": _is_admin_request(request)}
+
+
 @app.get("/api/notifications")
 def api_notifications(limit: int = 20):
     with get_conn() as conn:
@@ -492,8 +581,78 @@ def api_get_board(board_type: str, slot_time: Optional[str] = None):
 @app.get("/api/users")
 def api_get_users():
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM users ORDER BY id ASC").fetchall()
+        rows = conn.execute(
+            "SELECT id, username, balance, note FROM users ORDER BY id ASC"
+        ).fetchall()
     return [dict(r) for r in rows]
+
+
+@app.post("/api/users/login")
+def api_user_login(payload: UserLoginRequest):
+    username = payload.username.strip()
+    with get_conn() as conn:
+        user = conn.execute(
+            "SELECT id, username, password_hash, balance, note FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Username သို့မဟုတ် Password မှားယွင်းနေပါသည်။")
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "balance": user["balance"],
+        "note": user["note"],
+    }
+
+
+@app.post("/api/users")
+def api_create_user(payload: CreateUserRequest, _: None = Depends(require_admin)):
+    username = payload.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username is required")
+    if len(payload.password) < 4:
+        raise HTTPException(status_code=400, detail="Password အနည်းဆုံး ၄ လုံး ထည့်ပါ။")
+    pw_hash = hash_password(payload.password)
+    try:
+        with get_conn() as conn:
+            cur = conn.execute(
+                "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?)",
+                (username, pw_hash, float(payload.balance), payload.note.strip()),
+            )
+            record_ledger(conn, cur.lastrowid, "OPENING_BALANCE", float(payload.balance), "Account created")
+        return {"id": cur.lastrowid}
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=400, detail="Username ရှိပြီးသား ဖြစ်နေပါတယ်။")
+
+
+@app.post("/api/users/{user_id}/password")
+def api_reset_user_password(
+    user_id: int, payload: ResetUserPasswordRequest, _: None = Depends(require_admin)
+):
+    if len(payload.password) < 4:
+        raise HTTPException(status_code=400, detail="Password အနည်းဆုံး ၄ လုံး ထည့်ပါ။")
+    pw_hash = hash_password(payload.password)
+    with get_conn() as conn:
+        cur = conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id)
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+    return {"ok": True}
+
+
+@app.post("/api/users/{user_id}/balance")
+def api_adjust_balance(
+    user_id: int, payload: AdjustBalanceRequest, _: None = Depends(require_admin)
+):
+    entry_type = "MANUAL_TOPUP" if payload.delta >= 0 else "MANUAL_DEDUCT"
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (payload.delta, user_id))
+        record_ledger(conn, user_id, entry_type, payload.delta, payload.detail)
+        user = conn.execute(
+            "SELECT id, username, balance, note FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    return dict(user)
 
 
 @app.post("/api/slips")
@@ -609,14 +768,14 @@ def api_get_slips(user_id: Optional[int] = Query(default=None)):
 
 
 @app.get("/api/admin/settings")
-def api_get_settings():
+def api_get_settings(_: None = Depends(require_admin)):
     with get_conn() as conn:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
     return {r["key"]: r["value"] for r in rows}
 
 
 @app.post("/api/admin/settings")
-def api_save_settings(payload: ApiConfigRequest):
+def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require_admin)):
     with get_conn() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_url', ?)",
@@ -630,7 +789,7 @@ def api_save_settings(payload: ApiConfigRequest):
 
 
 @app.post("/api/admin/sync-scores")
-async def api_sync_scores():
+async def api_sync_scores(_: None = Depends(require_admin)):
     with get_conn() as conn:
         cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
         api_url = (cfg.get("football_api_url") or "").strip()
@@ -722,7 +881,9 @@ def _auto_settle_bd_row(conn, row_id: int, home_score: int, away_score: int):
 
 
 @app.post("/api/admin/boards/{board_type}/bulk")
-def api_bulk_append(board_type: str, payload: BulkAppendRequest):
+def api_bulk_append(
+    board_type: str, payload: BulkAppendRequest, _: None = Depends(require_admin)
+):
     bt = board_type.upper()
     lines = [x.strip() for x in payload.bulk_text.splitlines() if x.strip()]
     if not lines:
@@ -754,7 +915,9 @@ def api_bulk_append(board_type: str, payload: BulkAppendRequest):
 
 
 @app.patch("/api/admin/boards/rows/{row_id}")
-def api_update_row(row_id: int, payload: UpdateRowRequest):
+def api_update_row(
+    row_id: int, payload: UpdateRowRequest, _: None = Depends(require_admin)
+):
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
         if not row:
@@ -771,14 +934,16 @@ def api_update_row(row_id: int, payload: UpdateRowRequest):
 
 
 @app.delete("/api/admin/boards/rows/{row_id}")
-def api_delete_row(row_id: int):
+def api_delete_row(row_id: int, _: None = Depends(require_admin)):
     with get_conn() as conn:
         conn.execute("DELETE FROM board_rows WHERE id = ?", (row_id,))
     return {"ok": True}
 
 
 @app.post("/api/admin/boards/{board_type}/publish")
-def api_publish_board(board_type: str, payload: PublishBoardRequest):
+def api_publish_board(
+    board_type: str, payload: PublishBoardRequest, _: None = Depends(require_admin)
+):
     bt = board_type.upper()
     with get_conn() as conn:
         board = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
@@ -813,7 +978,7 @@ def api_publish_board(board_type: str, payload: PublishBoardRequest):
 
 
 @app.post("/api/admin/bd-slots/lock")
-def api_bd_slot_lock(payload: SlotLockRequest):
+def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_admin)):
     slot = payload.slot_time.strip()
     locked_int = 1 if payload.locked else 0
     with get_conn() as conn:
@@ -831,34 +996,10 @@ def api_bd_slot_lock(payload: SlotLockRequest):
     return {"ok": True, "slot_time": slot, "locked": payload.locked}
 
 
-@app.post("/api/users")
-def api_create_user(payload: CreateUserRequest):
-    if not payload.username.strip():
-        raise HTTPException(status_code=400, detail="Username is required")
-    try:
-        with get_conn() as conn:
-            cur = conn.execute(
-                "INSERT INTO users (username, balance, note) VALUES (?, ?, ?)",
-                (payload.username.strip(), float(payload.balance), payload.note.strip()),
-            )
-            record_ledger(conn, cur.lastrowid, "OPENING_BALANCE", float(payload.balance), "Account created")
-        return {"id": cur.lastrowid}
-    except sqlite3.IntegrityError:
-        raise HTTPException(status_code=400, detail="Username ရှိပြီးသား ဖြစ်နေပါတယ်။")
-
-
-@app.post("/api/users/{user_id}/balance")
-def api_adjust_balance(user_id: int, payload: AdjustBalanceRequest):
-    entry_type = "MANUAL_TOPUP" if payload.delta >= 0 else "MANUAL_DEDUCT"
-    with get_conn() as conn:
-        conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (payload.delta, user_id))
-        record_ledger(conn, user_id, entry_type, payload.delta, payload.detail)
-        user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    return dict(user)
-
-
 @app.post("/api/slips/{slip_id}/settle")
-def api_settle_slip(slip_id: int, payload: SettleSlipRequest):
+def api_settle_slip(
+    slip_id: int, payload: SettleSlipRequest, _: None = Depends(require_admin)
+):
     new_status = payload.status.upper()
     with get_conn() as conn:
         slip = conn.execute("SELECT * FROM slips WHERE id = ?", (slip_id,)).fetchone()
