@@ -54,6 +54,8 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <button id="installBtn" onclick="installApp()" class="hidden text-xs bg-purple-600 hover:bg-purple-500 px-3 py-2 rounded-lg font-bold">⬇ Install App</button>
+        <button onclick="runAutoSettle()" class="text-xs bg-emerald-600 hover:bg-emerald-500 px-3 py-2 rounded-lg font-bold">⚡ Run Auto Settle</button>
+        <button onclick="runCleanupNow()" class="text-xs bg-rose-600 hover:bg-rose-500 px-3 py-2 rounded-lg font-bold">🧹 Cleanup (7d)</button>
         <button onclick="loadAdmin()" class="text-xs bg-sky-600 hover:bg-sky-500 px-3 py-2 rounded-lg font-bold">🔄 Refresh</button>
         <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal</a>
         <button onclick="logoutAdmin()" class="text-xs bg-red-600 hover:bg-red-500 font-bold px-3 py-2 rounded-lg">Logout</button>
@@ -62,6 +64,44 @@
 
     <div id="sseStatus" class="text-xs text-slate-400">🔌 Live updates: connecting...</div>
     <div id="pushStats" class="text-xs text-emerald-300"></div>
+
+    <!-- ⭐ ADMIN SUMMARY BOX (Daily & Weekly) -->
+    <div class="bg-gradient-to-br from-slate-900 to-slate-950 border-2 border-amber-500/40 rounded-2xl p-4 space-y-4">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <h2 class="font-extrabold text-amber-300 text-lg">📊 ရှင်းတမ်း အနှစ်ချုပ် (Admin Summary Box)</h2>
+          <p class="text-[11px] text-slate-400">MIX (+)/(-) · Cashback · BD (+)/(-) · Net Amount · ၇ ရက်ပြည့်လျှင် အလိုအလျောက် ဖျက်ပါမည်</p>
+        </div>
+        <div class="flex gap-2 text-xs">
+          <button onclick="switchSummaryTab('daily')" id="sumTab-daily" class="bg-amber-500 text-slate-950 px-3 py-1.5 rounded-lg font-bold">📅 တစ်နေ့တာ</button>
+          <button onclick="switchSummaryTab('weekly')" id="sumTab-weekly" class="bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-bold">🗓 တစ်ပတ်တာ</button>
+        </div>
+      </div>
+
+      <!-- Grand Totals (all visible records) -->
+      <div id="summaryGrandTotals" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"></div>
+
+      <!-- Daily List -->
+      <div id="summaryDailyBox" class="space-y-2 max-h-80 overflow-y-auto"></div>
+
+      <!-- Weekly List -->
+      <div id="summaryWeeklyBox" class="space-y-2 max-h-80 overflow-y-auto hidden"></div>
+    </div>
+
+    <!-- Auto Settlement Feed -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap justify-between items-center gap-2">
+        <h2 class="font-bold text-amber-300">📋 Slip ရှင်းတမ်း (Date အလိုက် အသေးစိတ်)</h2>
+        <div class="flex gap-1 text-xs">
+          <button onclick="setFeedFilter('ALL')" id="filter-ALL" class="bg-amber-500 text-slate-950 px-2 py-1 rounded font-bold">ALL</button>
+          <button onclick="setFeedFilter('WIN')" id="filter-WIN" class="bg-slate-700 px-2 py-1 rounded">WIN</button>
+          <button onclick="setFeedFilter('LOSE')" id="filter-LOSE" class="bg-slate-700 px-2 py-1 rounded">LOSE</button>
+          <button onclick="setFeedFilter('MIX')" id="filter-MIX" class="bg-slate-700 px-2 py-1 rounded">MIX</button>
+          <button onclick="setFeedFilter('BD')" id="filter-BD" class="bg-slate-700 px-2 py-1 rounded">BD</button>
+        </div>
+      </div>
+      <div id="adminFeedBox" class="space-y-3 text-xs max-h-[28rem] overflow-y-auto"></div>
+    </div>
 
     <!-- Board Data Display (MIX & BD) -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -140,9 +180,9 @@
       <div id="usersBox" class="space-y-2 text-sm"></div>
     </div>
 
-    <!-- Slips Settlement -->
+    <!-- Pending Slips Settlement -->
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
-      <h2 class="font-bold text-amber-300">Slips Settlement (YZM Legs)</h2>
+      <h2 class="font-bold text-amber-300">Pending Slips (Manual Settle)</h2>
       <div id="slipsBox" class="space-y-3"></div>
     </div>
   </div>
@@ -151,6 +191,10 @@
     let boardRowsById = {};
     let deferredPrompt = null;
     let sse = null;
+    let adminStatements = null;
+    let adminSummary = null;
+    let adminFeedFilter = 'ALL';
+    let summaryTab = 'daily';
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
@@ -169,6 +213,23 @@
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
+    function setFeedFilter(f) {
+      adminFeedFilter = f;
+      ['ALL','WIN','LOSE','MIX','BD'].forEach(x => {
+        const el = document.getElementById('filter-' + x);
+        if (el) el.className = x === f ? 'bg-amber-500 text-slate-950 px-2 py-1 rounded font-bold' : 'bg-slate-700 px-2 py-1 rounded';
+      });
+      if (adminStatements) renderAdminFeed(adminStatements);
+    }
+
+    function switchSummaryTab(tab) {
+      summaryTab = tab;
+      document.getElementById('summaryDailyBox').classList.toggle('hidden', tab !== 'daily');
+      document.getElementById('summaryWeeklyBox').classList.toggle('hidden', tab !== 'weekly');
+      document.getElementById('sumTab-daily').className = tab === 'daily' ? 'bg-amber-500 text-slate-950 px-3 py-1.5 rounded-lg font-bold' : 'bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-bold';
+      document.getElementById('sumTab-weekly').className = tab === 'weekly' ? 'bg-amber-500 text-slate-950 px-3 py-1.5 rounded-lg font-bold' : 'bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg font-bold';
+    }
+
     async function checkSessionAndLoad() {
       const res = await fetch('/api/admin/session');
       const data = await res.json();
@@ -184,8 +245,7 @@
       const errEl = document.getElementById('pinError');
       errEl.classList.add('hidden');
       const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin }),
       });
       if (!res.ok) {
@@ -205,23 +265,126 @@
       document.getElementById('pinModal').classList.remove('hidden');
     }
 
+    async function runAutoSettle() {
+      const res = await fetch('/api/admin/auto-settle', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      alert(`Auto Settle ပြီးပါပြီ။ Slips: ${d.settled || 0}`);
+      loadAdmin();
+    }
+
+    async function runCleanupNow() {
+      const res = await fetch('/api/admin/cleanup-now', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      alert(`Cleanup ပြီးပါပြီ။ ဖျက်လိုက်သော Slip: ${d.cleanup?.slips_deleted || 0}`);
+      loadAdmin();
+    }
+
+    function statsCard(label, stats, color = 'amber') {
+      const plus = Number(stats.plus || 0);
+      const minus = Number(stats.minus || 0);
+      const cashback = Number(stats.cashback || 0);
+      const net = Number(stats.net || 0);
+      const netColor = net >= 0 ? 'text-emerald-300' : 'text-red-300';
+      return `
+        <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3 space-y-1">
+          <div class="text-[11px] text-slate-400 font-bold">${label} (${stats.count || 0} slips)</div>
+          <div class="flex justify-between"><span class="text-emerald-300">+ ပေးငွေ:</span><strong class="text-emerald-300">${plus.toLocaleString()} ကျပ်</strong></div>
+          <div class="flex justify-between"><span class="text-red-300">- ရငွေ(ကျုံး):</span><strong class="text-red-300">${minus.toLocaleString()} ကျပ်</strong></div>
+          ${cashback ? `<div class="flex justify-between"><span class="text-amber-300">Cashback:</span><strong class="text-amber-300">${cashback.toLocaleString()} ကျပ်</strong></div>` : ''}
+          <div class="flex justify-between border-t border-slate-700 pt-1"><span>Net (Admin):</span><strong class="${netColor}">${net >= 0 ? '+' : ''}${net.toLocaleString()} ကျပ်</strong></div>
+        </div>`;
+    }
+
+    function renderAdminSummary(summary) {
+      adminSummary = summary;
+      const daily = summary.daily || [];
+      const weekly = summary.weekly || [];
+
+      // Grand totals across all records
+      let mix = { count: 0, plus: 0, minus: 0, cashback: 0, net: 0 };
+      let bd = { count: 0, plus: 0, minus: 0, cashback: 0, net: 0 };
+      daily.forEach(d => {
+        mix.count += d.mix_count; mix.plus += d.mix_plus; mix.minus += d.mix_minus; mix.cashback += d.mix_cashback; mix.net += d.mix_net;
+        bd.count += d.bd_count; bd.plus += d.bd_plus; bd.minus += d.bd_minus; bd.net += d.bd_net;
+      });
+      const grandPlus = mix.plus + bd.plus;
+      const grandMinus = mix.minus + bd.minus;
+      const grandCashback = mix.cashback;
+      const grandNetAdmin = (grandMinus - grandPlus - grandCashback);
+
+      document.getElementById('summaryGrandTotals').innerHTML = `
+        ${statsCard('📦 MIX စုစုပေါင်း', mix)}
+        ${statsCard('🎯 BD စုစုပေါင်း', bd)}
+        <div class="bg-slate-900/80 border border-emerald-700/50 rounded-xl p-3 space-y-1">
+          <div class="text-[11px] text-emerald-300 font-bold">💰 စုစုပေါင်း (+/-)</div>
+          <div class="flex justify-between"><span>ပေးငွေ (+):</span><strong class="text-emerald-300">${grandPlus.toLocaleString()}</strong></div>
+          <div class="flex justify-between"><span>ရငွေ (-):</span><strong class="text-red-300">${grandMinus.toLocaleString()}</strong></div>
+          <div class="flex justify-between"><span>Cashback:</span><strong class="text-amber-300">${grandCashback.toLocaleString()}</strong></div>
+        </div>
+        <div class="bg-slate-900/80 border border-amber-500/50 rounded-xl p-3 space-y-1">
+          <div class="text-[11px] text-amber-300 font-bold">📈 Net Amount</div>
+          <div class="text-2xl font-extrabold ${grandNetAdmin >= 0 ? 'text-emerald-300' : 'text-red-300'}">${grandNetAdmin >= 0 ? '+' : ''}${grandNetAdmin.toLocaleString()} ကျပ်</div>
+          <div class="text-[10px] text-slate-400">Net = (- ရငွေ) − (+ ပေးငွေ) − Cashback</div>
+        </div>`;
+
+      // Daily list
+      document.getElementById('summaryDailyBox').innerHTML = daily.map(d => `
+        <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 space-y-2">
+          <div class="flex flex-wrap justify-between items-center text-xs">
+            <span class="font-extrabold text-amber-300">📅 ${esc(d.date)}</span>
+            <span class="text-slate-400">Slips: ${d.slip_count}</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            ${statsCard('MIX', { count: d.mix_count, plus: d.mix_plus, minus: d.mix_minus, cashback: d.mix_cashback, net: d.mix_net })}
+            ${statsCard('BD', { count: d.bd_count, plus: d.bd_plus, minus: d.bd_minus, cashback: 0, net: d.bd_net })}
+            <div class="bg-slate-800 rounded-xl p-3 flex flex-col justify-center">
+              <div class="text-[11px] text-slate-400">Total Net (Admin)</div>
+              <div class="text-lg font-extrabold ${d.net_admin >= 0 ? 'text-emerald-300' : 'text-red-300'}">${d.net_admin >= 0 ? '+' : ''}${Number(d.net_admin).toLocaleString()} ကျပ်</div>
+            </div>
+          </div>
+        </div>
+      `).join('') || '<div class="text-slate-400 text-xs p-3">တစ်နေ့တာ ရှင်းတမ်း မရှိသေးပါ။</div>';
+
+      // Weekly list
+      document.getElementById('summaryWeeklyBox').innerHTML = weekly.map(w => `
+        <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 space-y-2">
+          <div class="flex flex-wrap justify-between items-center text-xs">
+            <span class="font-extrabold text-sky-300">🗓 ${esc(w.week_label || w.week)}</span>
+            <span class="text-slate-400">Slips: ${w.slip_count}</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            ${statsCard('MIX', { count: w.mix_count, plus: w.mix_plus, minus: w.mix_minus, cashback: w.mix_cashback, net: w.mix_net })}
+            ${statsCard('BD', { count: w.bd_count, plus: w.bd_plus, minus: w.bd_minus, cashback: 0, net: w.bd_net })}
+            <div class="bg-slate-800 rounded-xl p-3 flex flex-col justify-center">
+              <div class="text-[11px] text-slate-400">Total Net (Admin)</div>
+              <div class="text-lg font-extrabold ${w.net_admin >= 0 ? 'text-emerald-300' : 'text-red-300'}">${w.net_admin >= 0 ? '+' : ''}${Number(w.net_admin).toLocaleString()} ကျပ်</div>
+            </div>
+          </div>
+        </div>
+      `).join('') || '<div class="text-slate-400 text-xs p-3">တစ်ပတ်တာ ရှင်းတမ်း မရှိသေးပါ။</div>';
+    }
+
     async function loadAdmin() {
       try {
-        const [cfgRes, mixRes, bdRes, usersRes, slipsRes, statsRes] = await Promise.all([
+        const [cfgRes, mixRes, bdRes, usersRes, slipsRes, statsRes, statementsRes, summaryRes] = await Promise.all([
           fetch('/api/admin/settings'),
           fetch('/api/boards/MIX'),
           fetch('/api/boards/BD'),
           fetch('/api/users'),
           fetch('/api/slips'),
           fetch('/api/admin/push-stats'),
+          fetch('/api/admin/statements'),
+          fetch('/api/admin/summary'),
         ]);
         if (cfgRes.status === 401) {
           document.getElementById('pinModal').classList.remove('hidden');
           return;
         }
-        const [cfg, mixBoard, bdBoard, users, slips, stats] = await Promise.all([
-          cfgRes.json(), mixRes.json(), bdRes.json(), usersRes.json(), slipsRes.json(), statsRes.json(),
+        const [cfg, mixBoard, bdBoard, users, slips, stats, statements, summary] = await Promise.all([
+          cfgRes.json(), mixRes.json(), bdRes.json(), usersRes.json(), slipsRes.json(), statsRes.json(), statementsRes.json(), summaryRes.json(),
         ]);
+        adminStatements = statements;
+        renderAdminSummary(summary);
 
         document.getElementById('pushStats').innerText =
           `🔔 Push Subscribers: ${stats.subscriptions} | WebPush: ${stats.webpush_available ? 'OK' : 'OFF'}`;
@@ -236,10 +399,19 @@
 
         renderAdminBoard('adminBoardMix', mixBoard.rows);
         renderAdminBoard('adminBoardBd', bdBoard.rows);
+        renderAdminFeed(statements);
 
-        document.getElementById('usersBox').innerHTML = users.map((u) => `
+        const todayMap = statements.users_today || {};
+        document.getElementById('usersBox').innerHTML = users.map((u) => {
+          const t = todayMap[u.username] || { plus: 0, minus: 0, count: 0, mix_plus: 0, mix_minus: 0, bd_plus: 0, bd_minus: 0 };
+          const net = t.plus - t.minus;
+          const netColor = net >= 0 ? 'text-emerald-300' : 'text-red-300';
+          return `
           <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-800 px-3 py-2 rounded-lg">
-            <span><strong>${esc(u.username)}</strong> — <span class="text-emerald-300">${Number(u.balance).toLocaleString()} ကျပ်</span> <span class="text-xs text-slate-400">${esc(u.note || '')}</span></span>
+            <div class="flex-1 min-w-[12rem]">
+              <div><strong>${esc(u.username)}</strong> — <span class="text-emerald-300">${Number(u.balance).toLocaleString()} ကျပ်</span> <span class="text-xs text-slate-400">${esc(u.note || '')}</span></div>
+              <div class="text-[11px] text-slate-400">ယနေ့: <span class="${netColor}">${net >= 0 ? '+' : ''}${net.toLocaleString()}</span> (MIX +${t.mix_plus.toLocaleString()}/-${t.mix_minus.toLocaleString()} · BD +${t.bd_plus.toLocaleString()}/-${t.bd_minus.toLocaleString()}) | Slip ${t.count}</div>
+            </div>
             <div class="flex flex-wrap gap-1 items-center">
               <input type="number" id="bal_${u.id}" value="${u.balance}" min="0" max="10000000" step="1000"
                 class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-xs w-32" />
@@ -249,10 +421,11 @@
               <button onclick="resetPass(${u.id},'${esc(u.username)}')" class="bg-sky-600 px-2 py-1 rounded text-xs">Reset Pass</button>
               <button onclick="deleteUser(${u.id},'${esc(u.username)}')" class="bg-red-700 px-2 py-1 rounded text-xs">🗑 Delete</button>
             </div>
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
 
-        document.getElementById('slipsBox').innerHTML = slips.map((s) => `
+        const pendingSlips = slips.filter(s => s.status === 'PENDING');
+        document.getElementById('slipsBox').innerHTML = pendingSlips.map((s) => `
           <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
             <div class="flex justify-between font-bold">
               <span>#${s.id} · ${esc(s.username)} · ${esc(s.slip_type)} · Stake ${Number(s.stake).toLocaleString()}</span>
@@ -273,10 +446,59 @@
               <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
             </div>
           </div>
-        `).join('') || '<div class="text-slate-400 p-3">Slip မရှိသေးပါ။</div>';
+        `).join('') || '<div class="text-slate-400 p-3">Pending slip မရှိပါ။</div>';
       } catch (e) {
         console.warn('loadAdmin error', e);
       }
+    }
+
+    function renderAdminFeed(statements) {
+      const box = document.getElementById('adminFeedBox');
+      if (!box || !statements) return;
+      const dates = statements.dates || [];
+      if (!dates.length) { box.innerHTML = '<div class="text-slate-400 p-3">ရှင်းတမ်း မရှိသေးပါ။</div>'; return; }
+
+      const html = dates.map(group => {
+        let slips = group.slips.filter(s => {
+          if (adminFeedFilter === 'ALL') return true;
+          if (adminFeedFilter === 'WIN' || adminFeedFilter === 'LOSE') return s.status === adminFeedFilter;
+          return s.slip_type === adminFeedFilter;
+        });
+        if (!slips.length) return '';
+
+        const items = slips.map(s => {
+          const statusColor = s.status === 'WIN' ? 'text-emerald-300' : (s.status === 'LOSE' ? 'text-red-300' : 'text-amber-300');
+          const sign = s.status === 'WIN' ? `+${Number(s.net_payout).toLocaleString()}` : (s.status === 'LOSE' ? `-${Number(s.stake).toLocaleString()}` : '0');
+          const signColor = s.status === 'WIN' ? 'text-emerald-300' : (s.status === 'LOSE' ? 'text-red-300' : 'text-slate-400');
+          const legsSummary = (s.legs || []).map(l => `${esc(l.home||'')} vs ${esc(l.away||'')} [${l.outcome||'PENDING'}]`).join(' · ');
+          return `
+            <div class="bg-slate-800 p-2 rounded flex flex-wrap justify-between items-center gap-2">
+              <div class="text-[11px]">
+                <span class="font-bold">#${s.id}</span> · ${esc(s.username)} · ${esc(s.slip_type)} · <span class="${statusColor}">${esc(s.status)}</span>
+                <div class="text-slate-400">${legsSummary}</div>
+              </div>
+              <div class="text-right">
+                <div class="${signColor} font-extrabold">${sign} ကျပ်</div>
+                <div class="text-[10px] text-slate-400">${esc(s.created_at)}</div>
+              </div>
+            </div>`;
+        }).join('');
+
+        return `
+          <div class="bg-slate-950/60 border border-slate-700 rounded-xl p-2 space-y-2">
+            <div class="flex flex-wrap justify-between items-center text-[11px]">
+              <span class="font-extrabold text-amber-300">📅 ${esc(group.date)}</span>
+              <span>
+                <span class="text-emerald-300">+${Number(group.plus_total).toLocaleString()}</span> /
+                <span class="text-red-300">-${Number(group.minus_total).toLocaleString()}</span>
+                · MIX ${group.mix_count} (+${Number(group.mix_plus).toLocaleString()}/-${Number(group.mix_minus).toLocaleString()})
+                · BD ${group.bd_count} (+${Number(group.bd_plus).toLocaleString()}/-${Number(group.bd_minus).toLocaleString()})
+              </span>
+            </div>
+            <div class="space-y-1">${items}</div>
+          </div>`;
+      }).join('');
+      box.innerHTML = html || '<div class="text-slate-400 p-3">Filter နှင့် ကိုက်ညီသော ရှင်းတမ်း မရှိပါ။</div>';
     }
 
     function renderAdminBoard(containerId, rows) {
@@ -294,6 +516,7 @@
             <span class="ml-2 text-emerald-300">${esc(r.ou_text)}</span>
             ${r.is_finished ? `<span class="ml-2 text-red-300 font-bold">FT ${r.home_score}-${r.away_score}</span>` : (r.home_score !== null && r.away_score !== null ? `<span class="ml-2 text-amber-300">${r.home_score}-${r.away_score}</span>` : '')}
             ${r.slot_locked ? '<span class="ml-2 text-red-400">🔒 Locked</span>' : ''}
+            ${r.settled_count ? `<span class="ml-2 text-sky-300">Settled ${r.settled_count} (+${Number(r.settled_plus).toLocaleString()}/-${Number(r.settled_minus).toLocaleString()})</span>` : ''}
           </div>
           <div class="flex gap-1">
             <button onclick="editRow(${r.id})" class="bg-sky-600 px-2 py-1 rounded text-xs">✏ Edit</button>
@@ -363,7 +586,7 @@
       const res = await fetch('/api/admin/sync-scores', { method: 'POST' });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { alert(d.detail || 'Sync failed'); return; }
-      alert(d.detail || `Updated: ${d.updated}`);
+      alert(`Updated: ${d.updated}, Auto Settled: ${d.settled || 0}`);
       loadAdmin();
     }
 
@@ -490,19 +713,13 @@
       if (sse) sse.close();
       sse = new EventSource('/api/events');
       const st = document.getElementById('sseStatus');
-
-      sse.addEventListener('connected', () => {
-        if (st) st.innerHTML = '🟢 Live updates: connected';
-      });
+      sse.addEventListener('connected', () => { if (st) st.innerHTML = '🟢 Live updates: connected'; });
       sse.addEventListener('board_updated', () => loadAdmin());
       sse.addEventListener('user_updated', () => loadAdmin());
       sse.addEventListener('slip_placed', () => loadAdmin());
       sse.addEventListener('slip_settled', () => loadAdmin());
       sse.addEventListener('notification', () => loadAdmin());
-
-      sse.onerror = () => {
-        if (st) st.innerHTML = '🔴 Live updates: reconnecting...';
-      };
+      sse.onerror = () => { if (st) st.innerHTML = '🔴 Live updates: reconnecting...'; };
     }
 
     setInterval(() => {
