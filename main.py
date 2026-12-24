@@ -4,7 +4,6 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
-from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query
@@ -20,10 +19,10 @@ DB_PATH = BASE_DIR / "mix555_local.db"
 MAX_STAKE = 100_000
 MIN_MIX_LEGS = 3
 MAX_MIX_LEGS = 7
-MIX_BONUS_RATE = 0.05      # #9 Mix 5% bonus display
-YZM_TAX_RATE = 0.18        # #6 YZM 18% tax
-BD_TAX_RATE = 0.05         # #12 BD 5% tax
-AUTO_DELETE_DAYS = 7       # #14 7 days auto delete
+MIX_BONUS_RATE = 0.05
+YZM_TAX_RATE = 0.18
+BD_TAX_RATE = 0.05
+AUTO_DELETE_DAYS = 7
 
 MYANMAR_DAYS = [
     "တနင်္လာနေ့",
@@ -137,14 +136,6 @@ def praise_message_for_payout(amount: float) -> str:
 
 
 def calc_yzm_legs(stake: float, legs: list[dict], tax_rate: float = YZM_TAX_RATE) -> dict:
-    """
-    YZM formula:
-    - FULL_WIN: * 2.0
-    - PLUS_PCT: * (1 + pct/100)
-    - MINUS_PCT: * max(0, 1 - pct/100)
-    - DRAW / PENDING: * 1.0
-    - LOSE: broken (0)
-    """
     if stake <= 0 or not legs:
         return {"broken": False, "subtotal": 0.0, "tax": 0.0, "net": 0.0, "bonus": stake * MIX_BONUS_RATE}
 
@@ -163,7 +154,6 @@ def calc_yzm_legs(stake: float, legs: list[dict], tax_rate: float = YZM_TAX_RATE
         elif outcome == "DRAW":
             subtotal *= 1.0
         else:
-            # Preview before settlement uses 2.0 per leg as YZM baseline
             subtotal *= 2.0
 
     tax = subtotal * tax_rate
@@ -178,7 +168,6 @@ def calc_yzm_legs(stake: float, legs: list[dict], tax_rate: float = YZM_TAX_RATE
 
 
 def calc_bd_payout(stake: float, tax_rate: float = BD_TAX_RATE) -> dict:
-    # #12 BD: stake minus 5% tax (simplified board rule)
     tax = round(stake * tax_rate, 2)
     net = round(max(0.0, stake - tax), 2)
     return {"tax": tax, "net": net}
@@ -190,7 +179,6 @@ def validate_mix_legs(legs: list[dict], rules_text: str = "") -> list[str]:
         errors.append(f"စည်းကမ်းနှင့်မညီ၍ တင်မရပါ ({MIN_MIX_LEGS}–{MAX_MIX_LEGS} သင်း ရွေးရမည်)။")
     if not any((l.get("market") or "").upper() == "HDP" for l in legs):
         errors.append("စည်းကမ်းနှင့်မညီ၍ တင်မရပါ (ဘော်ဒီ/HDP အနည်းဆုံး ၁ သင်း ပါရမည်)။")
-    # Prevent duplicate picks on same match
     row_ids = [str(l.get("row_id")) for l in legs]
     if len(row_ids) != len(set(row_ids)):
         errors.append("စည်းကမ်းနှင့်မညီ၍ တင်မရပါ (တစ်ပွဲတည်း နှစ်ခါ ရွေးမရပါ)။")
@@ -301,7 +289,6 @@ def init_db():
             """
         )
 
-        # Safe migrations
         b_cols = _table_columns(conn, "boards")
         if "is_locked" not in b_cols:
             conn.execute("ALTER TABLE boards ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0")
@@ -386,21 +373,20 @@ def init_db():
 init_db()
 
 
-# --- Pydantic Schemas ---
 class LegItem(BaseModel):
     key: str
     row_id: str
-    market: str  # HDP | OU
-    pick: str    # HOME | AWAY | OVER | UNDER
+    market: str
+    pick: str
     label: str
     odds: float = 2.0
-    outcome: str = "PENDING"  # PENDING | WIN | LOSE | DRAW | PLUS_PCT | MINUS_PCT
+    outcome: str = "PENDING"
     pct: float = 0.0
 
 
 class PlaceSlipRequest(BaseModel):
     user_id: int
-    mode: str  # MIX | SINGLE (BD)
+    mode: str
     stake: float
     legs: List[LegItem]
 
@@ -451,11 +437,10 @@ class ApiConfigRequest(BaseModel):
 
 
 class SettleSlipRequest(BaseModel):
-    status: str  # WIN | LOSE | PENDING
+    status: str
     legs: Optional[List[LegItem]] = None
 
 
-# --- Page Routes (#1, #3) ---
 def _serve_html(filename: str) -> HTMLResponse:
     path = TEMPLATES_DIR / filename
     if not path.exists():
@@ -473,7 +458,6 @@ def admin_portal():
     return _serve_html("admin.html")
 
 
-# --- Public User APIs ---
 @app.get("/api/notifications")
 def api_notifications(limit: int = 20):
     with get_conn() as conn:
@@ -559,7 +543,6 @@ def api_place_slip(payload: PlaceSlipRequest):
         else:
             raise HTTPException(status_code=400, detail="Invalid mode")
 
-        # Deduct stake immediately (#8, #11)
         conn.execute("UPDATE users SET balance = balance - ? WHERE id = ?", (stake, payload.user_id))
         cur = conn.execute(
             """
@@ -625,7 +608,6 @@ def api_get_slips(user_id: Optional[int] = Query(default=None)):
     return result
 
 
-# --- Admin APIs (#1, #15, #17, #18, #19) ---
 @app.get("/api/admin/settings")
 def api_get_settings():
     with get_conn() as conn:
@@ -649,10 +631,6 @@ def api_save_settings(payload: ApiConfigRequest):
 
 @app.post("/api/admin/sync-scores")
 async def api_sync_scores():
-    """
-    Fetches finished fixtures from configured football API URL (expects JSON list or {'fixtures': [...]})
-    and auto-updates Mix goal scores per match (#15, #16, #17).
-    """
     with get_conn() as conn:
         cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
         api_url = (cfg.get("football_api_url") or "").strip()
@@ -701,7 +679,6 @@ async def api_sync_scores():
                 )
                 updated += 1
                 if finished and row["board_type"] == "BD":
-                    # #16 BD auto-settle finished single match
                     _auto_settle_bd_row(conn, row["id"], int(home_score), int(away_score))
 
         if updated > 0:
@@ -893,7 +870,6 @@ def api_settle_slip(slip_id: int, payload: SettleSlipRequest):
         credited = int(slip["settled_credited"])
         legs = [l.model_dump() for l in payload.legs] if payload.legs else json.loads(slip["legs_json"])
 
-        # Revert previous payout credit if changing away from WIN
         if credited == 1 and new_status != "WIN":
             prev_credit = float(slip["net_payout"])
             conn.execute("UPDATE users SET balance = balance - ? WHERE id = ?", (prev_credit, user_id))
