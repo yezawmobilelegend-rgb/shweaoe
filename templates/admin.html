@@ -460,7 +460,6 @@
       loadAdmin();
     }
 
-    // ---------- SSE live updates ----------
     let sse = null;
     function setupSSE() {
       if (sse) sse.close();
@@ -481,7 +480,6 @@
       };
     }
 
-    // Service Worker registration
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
     }
