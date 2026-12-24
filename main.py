@@ -5,13 +5,15 @@ import json
 import os
 import re
 import secrets
-import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
 import httpx
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,11 +21,12 @@ from pydantic import BaseModel
 
 try:
     from pywebpush import webpush, WebPushException
+    from py_vapid import Vapid
     WEBPUSH_AVAILABLE = True
 except ImportError:
     WEBPUSH_AVAILABLE = False
     webpush = None
-
+    Vapid = None
     class WebPushException(Exception):
         pass
 
@@ -37,7 +40,6 @@ except ImportError:
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 TEMPLATES_DIR = BASE_DIR / "templates"
-DB_PATH = BASE_DIR / "mix555_local.db"
 
 MAX_STAKE = 100_000
 MIN_MIX_LEGS = 3
@@ -52,15 +54,11 @@ ADMIN_PIN = os.getenv("SHWEAOE_ADMIN_PIN", "ye+pan=shwepoehwlar")
 ADMIN_COOKIE_NAME = "shweaoe_admin_session"
 _ADMIN_TOKENS: set[str] = set()
 _subscribers: set[asyncio.Queue] = set()
+INSTANCE_ID = secrets.token_hex(4)
 
 MYANMAR_DAYS = [
-    "တနင်္လာနေ့",
-    "အင်္ဂါနေ့",
-    "ဗုဒ္ဓဟူးနေ့",
-    "ကြာသပတေးနေ့",
-    "သောကြာနေ့",
-    "စနေနေ့",
-    "တနင်္ဂနွေနေ့",
+    "တနင်္လာနေ့", "အင်္ဂါနေ့", "ဗုဒ္ဓဟူးနေ့", "ကြာသပတေးနေ့",
+    "သောကြာနေ့", "စနေနေ့", "တနင်္ဂနွေနေ့",
 ]
 
 DEFAULT_RULES_MIX = (
@@ -82,7 +80,65 @@ STATIC_DIR.mkdir(exist_ok=True)
 TEMPLATES_DIR.mkdir(exist_ok=True)
 
 
-# ---------- PWA Icons Auto Generate ----------
+# ---------- PostgreSQL / Supabase Connection ----------
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL environment variable is required. "
+        "Copy your Supabase PostgreSQL Connection Pooler URI into Render Environment."
+    )
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+
+class PgCursorWrapper:
+    def __init__(self, cur):
+        self._cur = cur
+    def fetchone(self):
+        return self._cur.fetchone()
+    def fetchall(self):
+        return self._cur.fetchall()
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+class PgConnWrapper:
+    def __init__(self, raw):
+        self._raw = raw
+    def execute(self, sql: str, params=()):
+        sql_pg = sql.replace("?", "%s")
+        cur = self._raw.cursor()
+        cur.execute(sql_pg, params)
+        return PgCursorWrapper(cur)
+    def commit(self):
+        self._raw.commit()
+    def rollback(self):
+        self._raw.rollback()
+    def close(self):
+        self._raw.close()
+
+
+@contextmanager
+def get_conn():
+    raw = psycopg2.connect(
+        DATABASE_URL,
+        cursor_factory=RealDictCursor,
+        sslmode="require",
+        connect_timeout=15,
+    )
+    conn = PgConnWrapper(raw)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------- PWA Icons ----------
 def ensure_pwa_icons():
     src = STATIC_DIR / "logo.jpg"
     if not src.exists():
@@ -102,7 +158,7 @@ def ensure_pwa_icons():
 ensure_pwa_icons()
 
 
-# ---------- Manifest Routes (Dynamic + Correct MIME Type) ----------
+# ---------- Manifest Routes ----------
 @app.get("/static/manifest.json")
 def serve_manifest():
     path = STATIC_DIR / "manifest.json"
@@ -150,31 +206,14 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.middleware("http")
 async def no_cache_api(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    p = request.url.path
+    if p.startswith("/api/") or p in ("/", "/admin", "/sw.js") or p.endswith(".json"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
     return response
 
 
-# ---------- DB Helpers ----------
-@contextmanager
-def get_conn():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-
-
-def _table_columns(conn, table: str) -> set[str]:
-    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
-
-
+# ---------- Helpers ----------
 def now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -195,7 +234,19 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 def _is_admin_request(request: Request) -> bool:
     token = request.cookies.get(ADMIN_COOKIE_NAME)
-    return bool(token and token in _ADMIN_TOKENS)
+    if not token:
+        return False
+    if token in _ADMIN_TOKENS:
+        return True
+    try:
+        with get_conn() as conn:
+            row = conn.execute("SELECT expires_at FROM admin_sessions WHERE token = ?", (token,)).fetchone()
+            if row and str(row["expires_at"]) > now_str():
+                _ADMIN_TOKENS.add(token)
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def require_admin(request: Request):
@@ -338,18 +389,32 @@ def get_or_create_vapid_keys(conn) -> tuple[str, str]:
         return r["value"], p["value"]
     priv, pub = _generate_vapid_keys()
     if priv:
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('vapid_private', ?)", (priv,))
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('vapid_public', ?)", (pub,))
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('vapid_private', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (priv,),
+        )
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('vapid_public', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (pub,),
+        )
     return priv, pub
 
 
 def _do_webpush_send(subs: list[dict], title: str, message: str, private_key: str) -> tuple[int, list[str]]:
     if not WEBPUSH_AVAILABLE or not private_key:
+        print("WebPush unavailable or private key missing")
         return 0, []
     payload = json.dumps({"title": title, "message": message})
     vapid_claims = {"sub": "mailto:admin@shweaoe.local"}
     sent = 0
     dead = []
+
+    try:
+        vapid_obj = Vapid.from_pem(private_key.encode("utf-8"))
+    except Exception as e:
+        print("VAPID parse error:", repr(e))
+        return 0, []
+
     for sub in subs:
         try:
             webpush(
@@ -358,43 +423,46 @@ def _do_webpush_send(subs: list[dict], title: str, message: str, private_key: st
                     "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
                 },
                 data=payload,
-                vapid_private_key=private_key,
+                vapid_private_key=vapid_obj,
                 vapid_claims=vapid_claims,
                 timeout=10,
             )
             sent += 1
         except WebPushException as e:
             code = getattr(getattr(e, "response", None), "status_code", None)
+            print(f"WebPushException status={code}: {str(e)[:200]}")
             if code in (404, 410):
                 dead.append(sub["endpoint"])
-        except Exception:
-            pass
+        except Exception as e:
+            print("Push send error:", repr(e))
     return sent, dead
 
 
 async def broadcast_push(title: str, message: str):
     if not WEBPUSH_AVAILABLE:
-        return
-    subs = []
-    priv = ""
-    with get_conn() as conn:
-        subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
-        if not subs:
-            return
-        priv, _ = get_or_create_vapid_keys(conn)
-    if not priv:
+        print("broadcast_push skipped: WEBPUSH_AVAILABLE False")
         return
     try:
+        with get_conn() as conn:
+            subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
+            if not subs:
+                print("No push subscriptions")
+                return
+            priv, _ = get_or_create_vapid_keys(conn)
+        if not priv:
+            print("No VAPID private key")
+            return
         sent, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv)
+        print(f"Push sent={sent}, dead={len(dead)}")
         if dead:
             with get_conn() as conn:
                 for ep in dead:
                     conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (ep,))
     except Exception as e:
-        print("Push broadcast error:", e)
+        print("Push broadcast error:", repr(e))
 
 
-# ---------- SSE Broadcast ----------
+# ---------- SSE ----------
 async def broadcast_event(event: str, data: dict = None):
     msg = f"event: {event}\ndata: {json.dumps(data or {})}\n\n"
     dead = []
@@ -410,208 +478,206 @@ async def broadcast_event(event: str, data: dict = None):
 # ---------- DB Init ----------
 def init_db():
     today_str = datetime.now().strftime("%Y-%m-%d")
-    with get_conn() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL DEFAULT '',
-                balance REAL NOT NULL DEFAULT 0,
-                note TEXT NOT NULL DEFAULT ''
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS boards (
-                board_type TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                board_date TEXT NOT NULL,
-                rules_text TEXT NOT NULL,
-                is_locked INTEGER NOT NULL DEFAULT 0,
-                lock_reason TEXT NOT NULL DEFAULT ''
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS board_rows (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                board_type TEXT NOT NULL,
-                sort_order INTEGER NOT NULL DEFAULT 0,
-                time_text TEXT NOT NULL DEFAULT '',
-                hdp_text TEXT NOT NULL DEFAULT '-',
-                home TEXT NOT NULL DEFAULT '',
-                away TEXT NOT NULL DEFAULT '',
-                away_hdp_text TEXT NOT NULL DEFAULT '-',
-                ou_text TEXT NOT NULL DEFAULT '-',
-                home_odds REAL NOT NULL DEFAULT 1.90,
-                away_odds REAL NOT NULL DEFAULT 1.90,
-                over_odds REAL NOT NULL DEFAULT 1.90,
-                under_odds REAL NOT NULL DEFAULT 1.90,
-                home_score INTEGER,
-                away_score INTEGER,
-                is_finished INTEGER NOT NULL DEFAULT 0,
-                slot_locked INTEGER NOT NULL DEFAULT 0,
-                external_fixture_id TEXT NOT NULL DEFAULT ''
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS slips (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL,
-                slip_type TEXT NOT NULL,
-                stake REAL NOT NULL,
-                bonus_amount REAL NOT NULL DEFAULT 0,
-                gross_payout REAL NOT NULL,
-                tax_amount REAL NOT NULL,
-                net_payout REAL NOT NULL,
-                legs_json TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'PENDING',
-                praise_text TEXT NOT NULL DEFAULT '',
-                settled_credited INTEGER NOT NULL DEFAULT 0
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS ledger (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                created_at TEXT NOT NULL,
-                entry_type TEXT NOT NULL,
-                amount REAL NOT NULL,
-                balance_after REAL NOT NULL,
-                detail TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS notifications (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                kind TEXT NOT NULL,
-                title TEXT NOT NULL,
-                message TEXT NOT NULL,
-                logo_url TEXT NOT NULL DEFAULT '/static/logo.jpg',
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS push_subscriptions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                endpoint TEXT UNIQUE NOT NULL,
-                p256dh TEXT NOT NULL,
-                auth TEXT NOT NULL,
-                user_id INTEGER,
-                created_at TEXT NOT NULL
-            )
-            """
-        )
+    last_err = None
+    for attempt in range(3):
+        try:
+            with get_conn() as conn:
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        id SERIAL PRIMARY KEY,
+                        username TEXT UNIQUE NOT NULL,
+                        password_hash TEXT NOT NULL DEFAULT '',
+                        balance DOUBLE PRECISION NOT NULL DEFAULT 0,
+                        note TEXT NOT NULL DEFAULT ''
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS boards (
+                        board_type TEXT PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        board_date TEXT NOT NULL,
+                        rules_text TEXT NOT NULL,
+                        is_locked INTEGER NOT NULL DEFAULT 0,
+                        lock_reason TEXT NOT NULL DEFAULT ''
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS board_rows (
+                        id SERIAL PRIMARY KEY,
+                        board_type TEXT NOT NULL,
+                        sort_order INTEGER NOT NULL DEFAULT 0,
+                        time_text TEXT NOT NULL DEFAULT '',
+                        hdp_text TEXT NOT NULL DEFAULT '-',
+                        home TEXT NOT NULL DEFAULT '',
+                        away TEXT NOT NULL DEFAULT '',
+                        away_hdp_text TEXT NOT NULL DEFAULT '-',
+                        ou_text TEXT NOT NULL DEFAULT '-',
+                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        home_score INTEGER,
+                        away_score INTEGER,
+                        is_finished INTEGER NOT NULL DEFAULT 0,
+                        slot_locked INTEGER NOT NULL DEFAULT 0,
+                        external_fixture_id TEXT NOT NULL DEFAULT ''
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS slips (
+                        id SERIAL PRIMARY KEY,
+                        user_id INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        slip_type TEXT NOT NULL,
+                        stake DOUBLE PRECISION NOT NULL,
+                        bonus_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+                        gross_payout DOUBLE PRECISION NOT NULL,
+                        tax_amount DOUBLE PRECISION NOT NULL,
+                        net_payout DOUBLE PRECISION NOT NULL,
+                        legs_json TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'PENDING',
+                        praise_text TEXT NOT NULL DEFAULT '',
+                        settled_credited INTEGER NOT NULL DEFAULT 0
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS ledger (
+                        id SERIAL PRIMARY KEY,
+                        user_id INTEGER NOT NULL,
+                        created_at TEXT NOT NULL,
+                        entry_type TEXT NOT NULL,
+                        amount DOUBLE PRECISION NOT NULL,
+                        balance_after DOUBLE PRECISION NOT NULL,
+                        detail TEXT NOT NULL
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS notifications (
+                        id SERIAL PRIMARY KEY,
+                        kind TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        logo_url TEXT NOT NULL DEFAULT '/static/logo.jpg',
+                        created_at TEXT NOT NULL
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS settings (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS push_subscriptions (
+                        id SERIAL PRIMARY KEY,
+                        endpoint TEXT UNIQUE NOT NULL,
+                        p256dh TEXT NOT NULL,
+                        auth TEXT NOT NULL,
+                        user_id INTEGER,
+                        created_at TEXT NOT NULL
+                    )
+                """)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS admin_sessions (
+                        token TEXT PRIMARY KEY,
+                        expires_at TEXT NOT NULL
+                    )
+                """)
 
-        u_cols = _table_columns(conn, "users")
-        if "password_hash" not in u_cols:
-            conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT NOT NULL DEFAULT ''")
+                # Safe migrations for existing tables
+                for col, ddl in [
+                    ("password_hash", "TEXT NOT NULL DEFAULT ''"),
+                    ("balance", "DOUBLE PRECISION NOT NULL DEFAULT 0"),
+                ]:
+                    conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {ddl}")
+                for col, ddl in [
+                    ("is_locked", "INTEGER NOT NULL DEFAULT 0"),
+                    ("lock_reason", "TEXT NOT NULL DEFAULT ''"),
+                ]:
+                    conn.execute(f"ALTER TABLE boards ADD COLUMN IF NOT EXISTS {col} {ddl}")
+                for col, ddl in [
+                    ("home_score", "INTEGER"),
+                    ("away_score", "INTEGER"),
+                    ("is_finished", "INTEGER NOT NULL DEFAULT 0"),
+                    ("slot_locked", "INTEGER NOT NULL DEFAULT 0"),
+                    ("external_fixture_id", "TEXT NOT NULL DEFAULT ''"),
+                ]:
+                    conn.execute(f"ALTER TABLE board_rows ADD COLUMN IF NOT EXISTS {col} {ddl}")
+                for col, ddl in [
+                    ("bonus_amount", "DOUBLE PRECISION NOT NULL DEFAULT 0"),
+                    ("praise_text", "TEXT NOT NULL DEFAULT ''"),
+                    ("settled_credited", "INTEGER NOT NULL DEFAULT 0"),
+                ]:
+                    conn.execute(f"ALTER TABLE slips ADD COLUMN IF NOT EXISTS {col} {ddl}")
 
-        b_cols = _table_columns(conn, "boards")
-        if "is_locked" not in b_cols:
-            conn.execute("ALTER TABLE boards ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0")
-        if "lock_reason" not in b_cols:
-            conn.execute("ALTER TABLE boards ADD COLUMN lock_reason TEXT NOT NULL DEFAULT ''")
+                conn.execute(
+                    "INSERT INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (board_type) DO NOTHING",
+                    ("MIX", "မောင်းဇယား", today_str, DEFAULT_RULES_MIX),
+                )
+                conn.execute(
+                    "INSERT INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (board_type) DO NOTHING",
+                    ("BD", "BD ဇယား", today_str, DEFAULT_RULES_BD),
+                )
 
-        r_cols = _table_columns(conn, "board_rows")
-        for col, ddl in [
-            ("home_score", "INTEGER"),
-            ("away_score", "INTEGER"),
-            ("is_finished", "INTEGER NOT NULL DEFAULT 0"),
-            ("slot_locked", "INTEGER NOT NULL DEFAULT 0"),
-            ("external_fixture_id", "TEXT NOT NULL DEFAULT ''"),
-        ]:
-            if col not in r_cols:
-                conn.execute(f"ALTER TABLE board_rows ADD COLUMN {col} {ddl}")
+                for k, v in [
+                    ("football_api_url", ""),
+                    ("football_api_key", ""),
+                    ("yzm_tax_rate", str(YZM_TAX_RATE)),
+                    ("bd_tax_rate", str(BD_TAX_RATE)),
+                ]:
+                    conn.execute(
+                        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
+                        (k, v),
+                    )
 
-        s_cols = _table_columns(conn, "slips")
-        for col, ddl in [
-            ("bonus_amount", "REAL NOT NULL DEFAULT 0"),
-            ("praise_text", "TEXT NOT NULL DEFAULT ''"),
-            ("settled_credited", "INTEGER NOT NULL DEFAULT 0"),
-        ]:
-            if col not in s_cols:
-                conn.execute(f"ALTER TABLE slips ADD COLUMN {col} {ddl}")
+                if CRYPTO_AVAILABLE:
+                    get_or_create_vapid_keys(conn)
 
-        conn.execute(
-            "INSERT OR IGNORE INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '')",
-            ("MIX", "မောင်းဇယား", today_str, DEFAULT_RULES_MIX),
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '')",
-            ("BD", "BD ဇယား", today_str, DEFAULT_RULES_BD),
-        )
+                user_count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
+                if int(user_count) == 0:
+                    conn.execute(
+                        "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING",
+                        ("user01", hash_password("123456"), 500000, "Demo account (pass: 123456)"),
+                    )
+                    conn.execute(
+                        "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?) ON CONFLICT (username) DO NOTHING",
+                        ("user02", hash_password("123456"), 250000, "Demo account (pass: 123456)"),
+                    )
 
-        conn.executemany(
-            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
-            [
-                ("football_api_url", ""),
-                ("football_api_key", ""),
-                ("yzm_tax_rate", str(YZM_TAX_RATE)),
-                ("bd_tax_rate", str(BD_TAX_RATE)),
-            ],
-        )
+                row_count = conn.execute("SELECT COUNT(*) AS c FROM board_rows").fetchone()["c"]
+                if int(row_count) == 0:
+                    seed_rows = [
+                        ("MIX", 1, "6:00", "-60", "ဖီအို", "ဘိုလော့နာ", "-", "3+90"),
+                        ("MIX", 2, "7:00", "-50", "ဒမ်စတတ်", "ဂရုသာဖတ်", "-", "3+80"),
+                        ("MIX", 3, "7:30", "1-20", "ဗယ်လီကာနို", "မာလာဂါ", "-", "3+10"),
+                        ("MIX", 4, "8:30", "2+80", "ဘရိုက်တန်", "အစ်ဆွစ်", "-", "3-10"),
+                        ("BD", 1, "7:00", "1-50", "PSG", "လိုင်ယွန်", "-", "4+20"),
+                        ("BD", 2, "8:30", "1-80", "ဘိုင်ယန်", "ဟော့ဖန်ဟိန်း", "-", "4-20"),
+                        ("BD", 3, "10:00", "0-50", "ရီးရဲလ်", "ဆိုစီဒက်", "-", "3+50"),
+                    ]
+                    for r in seed_rows:
+                        conn.execute(
+                            """
+                            INSERT INTO board_rows
+                            (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            r,
+                        )
 
-        if CRYPTO_AVAILABLE:
-            get_or_create_vapid_keys(conn)
-
-        if conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"] == 0:
-            conn.executemany(
-                "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?)",
-                [
-                    ("user01", hash_password("123456"), 500000, "Demo account (pass: 123456)"),
-                    ("user02", hash_password("123456"), 250000, "Demo account (pass: 123456)"),
-                ],
-            )
-
-        if conn.execute("SELECT COUNT(*) AS c FROM board_rows").fetchone()["c"] == 0:
-            seed_rows = [
-                ("MIX", 1, "6:00", "-60", "ဖီအို", "ဘိုလော့နာ", "-", "3+90"),
-                ("MIX", 2, "7:00", "-50", "ဒမ်စတတ်", "ဂရုသာဖတ်", "-", "3+80"),
-                ("MIX", 3, "7:30", "1-20", "ဗယ်လီကာနို", "မာလာဂါ", "-", "3+10"),
-                ("MIX", 4, "8:30", "2+80", "ဘရိုက်တန်", "အစ်ဆွစ်", "-", "3-10"),
-                ("BD", 1, "7:00", "1-50", "PSG", "လိုင်ယွန်", "-", "4+20"),
-                ("BD", 2, "8:30", "1-80", "ဘိုင်ယန်", "ဟော့ဖန်ဟိန်း", "-", "4-20"),
-                ("BD", 3, "10:00", "0-50", "ရီးရဲလ်", "ဆိုစီဒက်", "-", "3+50"),
-            ]
-            conn.executemany(
-                """
-                INSERT INTO board_rows
-                (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                seed_rows,
-            )
-
-        if conn.execute("SELECT COUNT(*) AS c FROM notifications").fetchone()["c"] == 0:
-            add_notification(
-                conn,
-                "SYSTEM",
-                "ရွှေအိုး Board",
-                f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
-            )
-
-        cleanup_old_slips(conn)
+                notif_count = conn.execute("SELECT COUNT(*) AS c FROM notifications").fetchone()["c"]
+                if int(notif_count) == 0:
+                    add_notification(
+                        conn, "SYSTEM", "ရွှေအိုး Board",
+                        f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
+                    )
+            print("✅ Supabase DB initialized successfully")
+            return
+        except Exception as e:
+            last_err = e
+            print(f"DB init attempt {attempt+1} failed: {e}")
+            time.sleep(2)
+    raise RuntimeError(f"Database initialization failed: {last_err}")
 
 
 init_db()
@@ -717,7 +783,7 @@ class PushSubscriptionRequest(BaseModel):
     keys: dict
 
 
-# ---------- HTML Serving ----------
+# ---------- HTML ----------
 def _serve_html(filename: str) -> HTMLResponse:
     path = TEMPLATES_DIR / filename
     if not path.exists():
@@ -758,7 +824,7 @@ async def sse_events(request: Request):
             yield "event: connected\ndata: {}\n\n"
             while True:
                 try:
-                    msg = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    msg = await asyncio.wait_for(queue.get(), timeout=20.0)
                     yield msg
                 except asyncio.TimeoutError:
                     yield ": keepalive\n\n"
@@ -778,6 +844,33 @@ async def sse_events(request: Request):
     )
 
 
+# ---------- Debug ----------
+@app.get("/api/debug/state")
+def api_debug_state():
+    with get_conn() as conn:
+        counts = {
+            "mix_rows": int(conn.execute("SELECT COUNT(*) c FROM board_rows WHERE board_type='MIX'").fetchone()["c"]),
+            "bd_rows": int(conn.execute("SELECT COUNT(*) c FROM board_rows WHERE board_type='BD'").fetchone()["c"]),
+            "users": int(conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]),
+            "slips": int(conn.execute("SELECT COUNT(*) c FROM slips").fetchone()["c"]),
+            "push_subs": int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions").fetchone()["c"]),
+        }
+    return {"instance_id": INSTANCE_ID, "db": "supabase-postgres", "counts": counts, "time": now_str()}
+
+
+@app.get("/api/debug/push")
+def api_debug_push():
+    with get_conn() as conn:
+        subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions").fetchone()["c"])
+        priv, pub = get_or_create_vapid_keys(conn)
+    return {
+        "webpush_available": WEBPUSH_AVAILABLE,
+        "subscriptions": subs,
+        "vapid_private_set": bool(priv),
+        "vapid_public_prefix": (pub or "")[:16] + "...",
+    }
+
+
 # ---------- Admin Auth ----------
 @app.post("/api/admin/login")
 def api_admin_login(payload: AdminLoginRequest, request: Request, response: Response):
@@ -785,14 +878,16 @@ def api_admin_login(payload: AdminLoginRequest, request: Request, response: Resp
         raise HTTPException(status_code=401, detail="Admin Password မှားယွင်းနေပါသည်။")
     token = secrets.token_urlsafe(32)
     _ADMIN_TOKENS.add(token)
+    expires = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO admin_sessions (token, expires_at) VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at",
+            (token, expires),
+        )
     is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     response.set_cookie(
-        key=ADMIN_COOKIE_NAME,
-        value=token,
-        httponly=True,
-        samesite="lax",
-        secure=is_https,
-        max_age=60 * 60 * 24 * 7,
+        key=ADMIN_COOKIE_NAME, value=token, httponly=True,
+        samesite="lax", secure=is_https, max_age=60 * 60 * 24 * 7,
     )
     return {"ok": True}
 
@@ -802,6 +897,8 @@ def api_admin_logout(request: Request, response: Response):
     token = request.cookies.get(ADMIN_COOKIE_NAME)
     if token:
         _ADMIN_TOKENS.discard(token)
+        with get_conn() as conn:
+            conn.execute("DELETE FROM admin_sessions WHERE token = ?", (token,))
     response.delete_cookie(ADMIN_COOKIE_NAME)
     return {"ok": True}
 
@@ -809,6 +906,13 @@ def api_admin_logout(request: Request, response: Response):
 @app.get("/api/admin/session")
 def api_admin_session(request: Request):
     return {"authenticated": _is_admin_request(request)}
+
+
+@app.get("/api/admin/push-stats")
+def api_admin_push_stats(_: None = Depends(require_admin)):
+    with get_conn() as conn:
+        subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions").fetchone()["c"])
+    return {"subscriptions": subs, "webpush_available": WEBPUSH_AVAILABLE}
 
 
 # ---------- Notifications ----------
@@ -877,12 +981,12 @@ async def api_create_user(payload: CreateUserRequest, _: None = Depends(require_
     try:
         with get_conn() as conn:
             cur = conn.execute(
-                "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?)",
+                "INSERT INTO users (username, password_hash, balance, note) VALUES (?, ?, ?, ?) RETURNING id",
                 (username, pw_hash, float(payload.balance), payload.note.strip()),
             )
-            uid = cur.lastrowid
+            uid = int(cur.fetchone()["id"])
             record_ledger(conn, uid, "OPENING_BALANCE", float(payload.balance), "Account created")
-    except sqlite3.IntegrityError:
+    except psycopg2.IntegrityError:
         raise HTTPException(status_code=400, detail="Username ရှိပြီးသား ဖြစ်နေပါတယ်။")
     await broadcast_event("user_updated", {"user_id": uid})
     return {"id": uid}
@@ -998,10 +1102,11 @@ async def api_place_slip(payload: PlaceSlipRequest):
             INSERT INTO slips
             (user_id, created_at, slip_type, stake, bonus_amount, gross_payout, tax_amount, net_payout, legs_json, status, praise_text, settled_credited)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', '', 0)
+            RETURNING id
             """,
             (payload.user_id, now_str(), slip_type, stake, bonus_amt, gross_amt, tax_amt, net_amt, json.dumps(legs_dict, ensure_ascii=False)),
         )
-        slip_id = cur.lastrowid
+        slip_id = int(cur.fetchone()["id"])
         record_ledger(conn, payload.user_id, "BET_DEBIT", -stake, f"Slip #{slip_id} ({slip_type}) stake deducted (Bonus display: {bonus_amt:,.0f})")
 
     await broadcast_event("slip_placed", {"slip_id": slip_id, "user_id": payload.user_id})
@@ -1041,8 +1146,14 @@ def api_get_settings(_: None = Depends(require_admin)):
 @app.post("/api/admin/settings")
 async def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require_admin)):
     with get_conn() as conn:
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_url', ?)", (payload.football_api_url.strip(),))
-        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('football_api_key', ?)", (payload.football_api_key.strip(),))
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('football_api_url', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (payload.football_api_url.strip(),),
+        )
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('football_api_key', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (payload.football_api_key.strip(),),
+        )
     return {"ok": True}
 
 
@@ -1127,7 +1238,7 @@ def _auto_settle_bd_row(conn, row_id: int, home_score: int, away_score: int):
             conn.execute("UPDATE slips SET status = 'LOSE', settled_credited = 0 WHERE id = ?", (s["id"],))
 
 
-# ---------- Board Rows Edit / Bulk ----------
+# ---------- Board Rows ----------
 @app.post("/api/admin/boards/{board_type}/bulk")
 async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None = Depends(require_admin)):
     bt = board_type.upper()
@@ -1136,7 +1247,8 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
         return {"added": 0}
     added_rows = []
     with get_conn() as conn:
-        max_ord = conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)).fetchone()["m"]
+        max_ord_row = conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)).fetchone()
+        max_ord = int(max_ord_row["m"])
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
             cur = conn.execute(
@@ -1144,10 +1256,11 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
                 INSERT INTO board_rows
                 (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
                 """,
                 (bt, max_ord + i + 1, payload.time_text.strip(), p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
-            added_rows.append(cur.lastrowid)
+            added_rows.append(int(cur.fetchone()["id"]))
     await broadcast_event("board_updated", {"board": bt, "added": added_rows})
     return {"added": len(lines), "row_ids": added_rows}
 
@@ -1306,7 +1419,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
     return result
 
 
-# ---------- Admin Broadcast Notification ----------
+# ---------- Admin Notify / Test Push ----------
 @app.post("/api/admin/notify")
 async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_admin)):
     title = payload.title.strip() or "ရွှေအိုး"
@@ -1318,6 +1431,13 @@ async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_adm
 
     await broadcast_push(title, message)
     await broadcast_event("notification", {"title": title, "message": message})
+    return {"ok": True}
+
+
+@app.post("/api/admin/test-push")
+async def api_test_push(_: None = Depends(require_admin)):
+    await broadcast_push("စမ်းသပ် Notification", "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။")
+    await broadcast_event("notification", {"title": "စမ်းသပ် Notification", "message": "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။"})
     return {"ok": True}
 
 
@@ -1338,7 +1458,14 @@ async def api_push_subscribe(payload: PushSubscriptionRequest):
         raise HTTPException(status_code=400, detail="Invalid subscription")
     with get_conn() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO push_subscriptions (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?)",
+            """
+            INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (endpoint) DO UPDATE SET
+                p256dh = EXCLUDED.p256dh,
+                auth = EXCLUDED.auth,
+                created_at = EXCLUDED.created_at
+            """,
             (payload.endpoint, p256dh, auth, now_str()),
         )
     return {"ok": True}
