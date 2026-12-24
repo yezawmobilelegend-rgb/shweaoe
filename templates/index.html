@@ -44,7 +44,7 @@
           <img src="/static/logo.jpg" class="w-6 h-6 rounded-full object-cover" />
           <span id="notifText">နောက်ဆုံးသတင်း စောင့်ဆိုင်းနေပါသည်...</span>
         </div>
-        <button id="notifPermBtn" onclick="ensureNotificationPermission()" class="hidden text-xs bg-amber-600 hover:bg-amber-500 px-3 py-2 rounded-xl font-bold">🔔 Enable Notifications</button>
+        <button id="notifPermBtn" onclick="requestNotifPermission()" class="hidden text-xs bg-amber-600 hover:bg-amber-500 px-3 py-2 rounded-xl font-bold">🔔 Enable Notifications</button>
         <button id="installBtn" onclick="installApp()" class="hidden text-xs bg-purple-600 hover:bg-purple-500 px-3 py-2 rounded-xl font-bold">⬇ Install App</button>
         <button onclick="loadAll()" class="bg-sky-600 text-xs px-3 py-2 rounded-xl font-bold">🔄 Refresh</button>
         <button onclick="logoutUser()" class="bg-slate-800 border border-slate-600 text-xs px-3 py-2 rounded-xl">အကောင့်ပြောင်း</button>
@@ -110,6 +110,7 @@
     let activeBdPick = null;
     let deferredPrompt = null;
     let pushSubscribed = false;
+    let sse = null;
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
@@ -136,6 +137,26 @@
       });
     }
 
+    function updateNotifButton() {
+      const btn = document.getElementById('notifPermBtn');
+      if (!btn) return;
+      if (!('Notification' in window)) { btn.classList.add('hidden'); return; }
+      if (Notification.permission === 'granted') btn.classList.add('hidden');
+      else btn.classList.remove('hidden');
+    }
+
+    async function requestNotifPermission() {
+      if (!('Notification' in window)) { alert('ဒီ Browser မှာ Notification မရပါဘူး။'); return; }
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        await subscribePush(true);
+        updateNotifButton();
+        alert('✅ Notification ခွင့်ပြုပြီးပါပြီ။');
+      } else {
+        alert('Notification ခွင့်ပြုချက် မပေးထားပါ။ Chrome Settings → Site settings → Notifications မှာ Allow လုပ်ပါ။');
+      }
+    }
+
     async function loginUser() {
       const username = document.getElementById('loginUser').value.trim();
       const password = document.getElementById('loginPass').value;
@@ -155,12 +176,16 @@
       sessionStorage.setItem('shweaoe_user', JSON.stringify(d));
       document.getElementById('userLoginModal').classList.add('hidden');
       await loadAll();
-      ensureNotificationPermission();
+      updateNotifButton();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        subscribePush(false);
+      }
     }
 
     function logoutUser() {
       sessionStorage.removeItem('shweaoe_user');
       currentUser = null;
+      if (sse) { sse.close(); sse = null; }
       document.getElementById('loginPass').value = '';
       document.getElementById('userLoginModal').classList.remove('hidden');
     }
@@ -380,39 +405,36 @@
       `).join('') || '<div class="text-slate-400 text-sm p-4">Slip မရှိသေးပါ။</div>';
     }
 
-    async function ensureNotificationPermission() {
-      if (!('Notification' in window)) return;
-      if (Notification.permission === 'granted') {
-        await subscribePush();
-        return;
-      }
-      if (Notification.permission === 'denied') return;
-      try {
-        const perm = await Notification.requestPermission();
-        if (perm === 'granted') {
-          await subscribePush();
-        }
-      } catch (e) {}
-    }
-
-    async function subscribePush() {
+    // ---------- Push ----------
+    async function subscribePush(showAlert = false) {
       if (pushSubscribed) return;
       try {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+          if (showAlert) alert('ဒီ Browser မှာ Push Notification မပံ့ပိုးပါဘူး။');
+          return;
+        }
         const reg = await navigator.serviceWorker.ready;
         const resp = await fetch('/api/push/vapid-public');
         const vapidKey = (await resp.text()).trim();
-        if (!vapidKey) return;
+        if (!vapidKey) {
+          if (showAlert) alert('VAPID Key မရသေးပါ။ Server ကို ခဏစောင့်ပြီး ထပ်စမ်းပါ။');
+          return;
+        }
 
-        const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
-        const base64 = (vapidKey + padding).replace(/-/g, '+').replace(/_/g, '/');
-        const rawData = atob(base64);
-        const arr = new Uint8Array(rawData.length);
-        for (let i = 0; i < rawData.length; i++) arr[i] = rawData.charCodeAt(i);
+        let subscription = await reg.pushManager.getSubscription();
+        if (!subscription) {
+          const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
+          const base64 = (vapidKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+          const rawData = atob(base64);
+          const arr = new Uint8Array(rawData.length);
+          for (let i = 0; i < rawData.length; i++) arr[i] = rawData.charCodeAt(i);
 
-        const subscription = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: arr,
-        });
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: arr,
+          });
+        }
+
         await fetch('/api/push/subscribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -421,21 +443,30 @@
         pushSubscribed = true;
       } catch (e) {
         console.warn('Push subscribe failed:', e);
+        if (showAlert) alert('Push Subscription မအောင်မြင်ပါ။\n' + (e.message || e));
       }
     }
 
-    function showBrowserNotification(title, message) {
+    async function showBrowserNotification(title, message) {
       if (!('Notification' in window)) return;
       if (Notification.permission !== 'granted') return;
       try {
-        new Notification(title || 'ရွှေအိုး', {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification(title || 'ရွှေအိုး', {
           body: message || '',
           icon: '/static/icon-192.png',
+          badge: '/static/icon-192.png',
+          vibrate: [200, 100, 200],
+          tag: 'shweaoe-notif',
+          renotify: true,
+          data: { url: '/' },
         });
-      } catch (e) {}
+      } catch (e) {
+        console.warn('showNotification failed:', e);
+      }
     }
 
-    let sse = null;
+    // ---------- SSE + Auto Refresh ----------
     function setupSSE() {
       if (sse) sse.close();
       sse = new EventSource('/api/events');
@@ -444,9 +475,15 @@
       sse.addEventListener('connected', () => {
         if (st) st.innerHTML = '🟢 Live updates: connected';
       });
-      sse.addEventListener('board_updated', () => { loadMixBoard(); loadBdBoard(); });
+      sse.addEventListener('board_updated', () => {
+        loadMixBoard();
+        loadBdBoard();
+      });
       sse.addEventListener('user_updated', () => refreshCurrentUserBalance());
-      sse.addEventListener('slip_settled', () => { refreshCurrentUserBalance(); loadSlips(); });
+      sse.addEventListener('slip_settled', () => {
+        refreshCurrentUserBalance();
+        loadSlips();
+      });
       sse.addEventListener('notification', (e) => {
         try {
           const d = JSON.parse(e.data);
@@ -460,6 +497,22 @@
       };
     }
 
+    setInterval(() => {
+      if (document.hidden) return;
+      if (!currentUser) return;
+      loadNotifications();
+      refreshCurrentUserBalance();
+      loadMixBoard();
+      loadBdBoard();
+    }, 10000);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && currentUser) {
+        loadAll();
+        if ('Notification' in window && Notification.permission === 'granted') subscribePush(false);
+      }
+    });
+
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
@@ -471,9 +524,11 @@
       currentUser = JSON.parse(savedUser);
       document.getElementById('userLoginModal').classList.add('hidden');
       loadAll();
-      ensureNotificationPermission();
+      updateNotifButton();
+      if ('Notification' in window && Notification.permission === 'granted') subscribePush(false);
     } else {
       loadNotifications();
+      updateNotifButton();
     }
     setupSSE();
   </script>
