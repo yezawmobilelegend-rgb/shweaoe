@@ -7,13 +7,31 @@
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6">
+  <!-- Admin Password Modal -->
+  <div id="pinModal" class="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-sm space-y-3">
+      <h2 class="text-lg font-extrabold text-amber-300">Admin Password ထည့်ပါ</h2>
+      <p class="text-xs text-slate-400">Admin panel ဝင်ရန် Password ရိုက်ထည့်ပါ။</p>
+      <input id="adminPinInput" type="password" placeholder="Password"
+        onkeydown="if(event.key==='Enter')loginAdmin()"
+        class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+      <div id="pinError" class="hidden text-xs text-red-400"></div>
+      <button onclick="loginAdmin()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 rounded-lg text-sm">
+        ဝင်မည်
+      </button>
+    </div>
+  </div>
+
   <div class="max-w-7xl mx-auto space-y-5">
-    <div class="flex flex-wrap justify-between items-center bg-slate-900 border border-slate-700 rounded-2xl p-4">
+    <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-900 border border-slate-700 rounded-2xl p-4">
       <div class="flex items-center gap-3">
         <img src="/static/logo.jpg" class="w-10 h-10 rounded-lg object-cover" />
         <h1 class="text-xl font-extrabold text-amber-300">ရွှေအိုး · Admin Console</h1>
       </div>
-      <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal ကြည့်ရန်</a>
+      <div class="flex gap-2">
+        <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal</a>
+        <button onclick="logoutAdmin()" class="text-xs bg-red-600 hover:bg-red-500 font-bold px-3 py-2 rounded-lg">Logout</button>
+      </div>
     </div>
 
     <!-- Football Data API -->
@@ -60,11 +78,12 @@
       </div>
     </div>
 
-    <!-- Users -->
+    <!-- Users & Password -->
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
-      <h2 class="font-bold text-emerald-300">Users & Balance</h2>
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+      <h2 class="font-bold text-emerald-300">Users, Password & Balance</h2>
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-2">
         <input id="uName" placeholder="Username" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uPass" type="password" placeholder="Password (min 4)" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
         <input id="uBal" type="number" value="100000" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
         <input id="uNote" placeholder="Note" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
         <button onclick="createUser()" class="bg-emerald-500 text-slate-950 font-bold rounded-lg p-2 text-sm">Create User</button>
@@ -80,8 +99,46 @@
   </div>
 
   <script>
+    async function checkSessionAndLoad() {
+      const res = await fetch('/api/admin/session');
+      const data = await res.json();
+      if (data.authenticated) {
+        document.getElementById('pinModal').classList.add('hidden');
+        loadAdmin();
+      }
+    }
+
+    async function loginAdmin() {
+      const pin = document.getElementById('adminPinInput').value;
+      const errEl = document.getElementById('pinError');
+      errEl.classList.add('hidden');
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        errEl.innerText = d.detail || 'Password မှားယွင်းနေပါသည်။';
+        return errEl.classList.remove('hidden');
+      }
+      document.getElementById('adminPinInput').value = '';
+      document.getElementById('pinModal').classList.add('hidden');
+      loadAdmin();
+    }
+
+    async function logoutAdmin() {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      document.getElementById('pinModal').classList.remove('hidden');
+    }
+
     async function loadAdmin() {
-      const cfg = await (await fetch('/api/admin/settings')).json();
+      const cfgRes = await fetch('/api/admin/settings');
+      if (cfgRes.status === 401) {
+        document.getElementById('pinModal').classList.remove('hidden');
+        return;
+      }
+      const cfg = await cfgRes.json();
       document.getElementById('apiUrl').value = cfg.football_api_url || '';
       document.getElementById('apiKey').value = cfg.football_api_key || '';
 
@@ -90,11 +147,12 @@
 
       const users = await (await fetch('/api/users')).json();
       document.getElementById('usersBox').innerHTML = users.map((u) => `
-        <div class="flex justify-between items-center bg-slate-800 px-3 py-2 rounded-lg">
-          <span><strong>${u.username}</strong> — ${Number(u.balance).toLocaleString()} ကျပ်</span>
-          <div class="flex gap-2">
+        <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-800 px-3 py-2 rounded-lg">
+          <span><strong>${u.username}</strong> — ${Number(u.balance).toLocaleString()} ကျပ် <span class="text-xs text-slate-400">${u.note || ''}</span></span>
+          <div class="flex flex-wrap gap-2">
             <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
             <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
+            <button onclick="resetPass(${u.id},'${u.username}')" class="bg-sky-600 px-2 py-1 rounded text-xs">Reset Pass</button>
           </div>
         </div>
       `).join('');
@@ -166,12 +224,30 @@
     }
 
     async function createUser() {
-      await fetch('/api/users', {
+      const res = await fetch('/api/users', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ username: uName.value, balance: Number(uBal.value||0), note: uNote.value })
+        body: JSON.stringify({
+          username: uName.value,
+          password: uPass.value,
+          balance: Number(uBal.value || 0),
+          note: uNote.value,
+        })
       });
-      uName.value = ''; uNote.value = '';
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return alert(d.detail || 'Create failed');
+      uName.value = ''; uPass.value = ''; uNote.value = '';
       loadAdmin();
+    }
+
+    async function resetPass(userId, username) {
+      const pw = prompt(`${username} အတွက် Password အသစ် (အနည်းဆုံး 4 လုံး) ရိုက်ပါ:`);
+      if (!pw) return;
+      const res = await fetch(`/api/users/${userId}/password`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ password: pw })
+      });
+      const d = await res.json().catch(() => ({}));
+      alert(res.ok ? 'Password ပြောင်းပြီးပါပြီ။' : (d.detail || 'Error'));
     }
 
     async function adjBal(id, delta) {
@@ -199,7 +275,7 @@
       loadAdmin();
     }
 
-    loadAdmin();
+    checkSessionAndLoad();
   </script>
 </body>
 </html>
