@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ရွှေအိုး · Admin Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-5">
+    <div class="flex flex-wrap justify-between items-center bg-slate-900 border border-slate-700 rounded-2xl p-4">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.jpg" class="w-10 h-10 rounded-lg object-cover" />
+        <h1 class="text-xl font-extrabold text-amber-300">ရွှေအိုး · Admin Console</h1>
+      </div>
+      <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal ကြည့်ရန်</a>
+    </div>
+
+    <!-- Football Data API -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Football Data API (Auto Goal Score Sync)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <input id="apiUrl" type="text" placeholder="API Endpoint URL" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <input id="apiKey" type="text" placeholder="API Key (optional)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <div class="flex gap-2">
+          <button onclick="saveApiConfig()" class="bg-sky-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Save API</button>
+          <button onclick="syncScores()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Sync Scores</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Publish & BD Slot Lock -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-amber-300">မောင်းဇယား ထည့်သွင်း & ထုတ်ပြန်ရန်</h2>
+        <div class="flex gap-2">
+          <input id="mixDate" type="date" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+          <input id="mixTime" type="text" value="22:00" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm w-28" />
+        </div>
+        <textarea id="mixBulk" rows="4" placeholder="PSG 1-50 vs လိုင်ယွန်/4+20" class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex gap-2">
+          <button onclick="bulkAdd('MIX')" class="bg-slate-700 font-bold px-4 py-2 rounded-lg text-sm">ပွဲထည့်မည်</button>
+          <button onclick="publishMix()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">မောင်း ထွက်ရှိကြောင်း ပို့မည်</button>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sky-300">BD Slot Lock / Release & Notification</h2>
+        <textarea id="bdBulk" rows="3" placeholder="7:00 ပွဲများ ထည့်ရန်..." class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex flex-wrap gap-2 items-center">
+          <select id="bdSlot" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm">
+            <option value="7:00">7:00</option>
+            <option value="8:30">8:30</option>
+            <option value="10:00">10:00</option>
+          </select>
+          <button onclick="bulkAdd('BD')" class="bg-slate-700 font-bold px-3 py-2 rounded-lg text-sm">BD ပွဲထည့်</button>
+          <button onclick="setBdLock(true)" class="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Lock (Update)</button>
+          <button onclick="setBdLock(false)" class="bg-emerald-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Release & Notify</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Users -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Users & Balance</h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+        <input id="uName" placeholder="Username" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uBal" type="number" value="100000" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uNote" placeholder="Note" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <button onclick="createUser()" class="bg-emerald-500 text-slate-950 font-bold rounded-lg p-2 text-sm">Create User</button>
+      </div>
+      <div id="usersBox" class="space-y-2 text-sm"></div>
+    </div>
+
+    <!-- Slips YZM Settlement -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-amber-300">Slips Settlement (YZM Legs)</h2>
+      <div id="slipsBox" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <script>
+    async function loadAdmin() {
+      const cfg = await (await fetch('/api/admin/settings')).json();
+      document.getElementById('apiUrl').value = cfg.football_api_url || '';
+      document.getElementById('apiKey').value = cfg.football_api_key || '';
+
+      const board = await (await fetch('/api/boards/MIX')).json();
+      document.getElementById('mixDate').value = board.meta.board_date;
+
+      const users = await (await fetch('/api/users')).json();
+      document.getElementById('usersBox').innerHTML = users.map((u) => `
+        <div class="flex justify-between items-center bg-slate-800 px-3 py-2 rounded-lg">
+          <span><strong>${u.username}</strong> — ${Number(u.balance).toLocaleString()} ကျပ်</span>
+          <div class="flex gap-2">
+            <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
+            <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
+          </div>
+        </div>
+      `).join('');
+
+      const slips = await (await fetch('/api/slips')).json();
+      document.getElementById('slipsBox').innerHTML = slips.map((s) => `
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
+          <div class="flex justify-between font-bold">
+            <span>#${s.id} · ${s.username} · ${s.slip_type} · Stake ${Number(s.stake).toLocaleString()}</span>
+            <span>${s.status}</span>
+          </div>
+          ${(s.legs || []).map((l, i) => `
+            <div class="flex flex-wrap gap-2 items-center bg-slate-900 p-2 rounded">
+              <span class="flex-1">${l.label}</span>
+              <select id="out_${s.id}_${i}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1">
+                ${['PENDING','WIN','LOSE','DRAW','PLUS_PCT','MINUS_PCT'].map((o) => `<option ${l.outcome===o?'selected':''}>${o}</option>`).join('')}
+              </select>
+              <input id="pct_${s.id}_${i}" type="number" value="${l.pct || 0}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-20" placeholder="%" />
+            </div>
+          `).join('')}
+          <div class="flex gap-2">
+            <button onclick="settle(${s.id},'WIN')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded">WIN (YZM)</button>
+            <button onclick="settle(${s.id},'LOSE')" class="bg-red-600 font-bold px-3 py-1 rounded">LOSE</button>
+            <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveApiConfig() {
+      await fetch('/api/admin/settings', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ football_api_url: apiUrl.value, football_api_key: apiKey.value })
+      });
+      alert('API Saved');
+    }
+
+    async function syncScores() {
+      const res = await fetch('/api/admin/sync-scores', { method: 'POST' });
+      const d = await res.json();
+      alert(d.detail || `Updated: ${d.updated}`);
+      loadAdmin();
+    }
+
+    async function bulkAdd(bt) {
+      const time_text = bt === 'MIX' ? mixTime.value : bdSlot.value;
+      const bulk_text = bt === 'MIX' ? mixBulk.value : bdBulk.value;
+      await fetch(`/api/admin/boards/${bt}/bulk`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ time_text, bulk_text })
+      });
+      alert('Added');
+    }
+
+    async function publishMix() {
+      await fetch('/api/admin/boards/MIX/publish', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ board_date: mixDate.value })
+      });
+      alert('မောင်း ထွက်ရှိကြောင်း Notification ပို့ပြီးပါပြီ။');
+    }
+
+    async function setBdLock(locked) {
+      await fetch('/api/admin/bd-slots/lock', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ slot_time: bdSlot.value, locked, announce: !locked })
+      });
+      alert(locked ? 'Locked' : 'Released & Notified');
+    }
+
+    async function createUser() {
+      await fetch('/api/users', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ username: uName.value, balance: Number(uBal.value||0), note: uNote.value })
+      });
+      uName.value = ''; uNote.value = '';
+      loadAdmin();
+    }
+
+    async function adjBal(id, delta) {
+      await fetch(`/api/users/${id}/balance`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ delta, detail: 'Admin panel adjust' })
+      });
+      loadAdmin();
+    }
+
+    async function settle(slipId, status) {
+      const slips = await (await fetch('/api/slips')).json();
+      const s = slips.find((x) => x.id === slipId);
+      const legs = (s.legs || []).map((l, i) => ({
+        ...l,
+        outcome: document.getElementById(`out_${slipId}_${i}`)?.value || l.outcome || 'PENDING',
+        pct: Number(document.getElementById(`pct_${slipId}_${i}`)?.value || 0),
+      }));
+      const res = await fetch(`/api/slips/${slipId}/settle`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ status, legs })
+      });
+      const d = await res.json();
+      alert(d.praise ? `${status}: ${d.praise}` : `Status: ${d.status}`);
+      loadAdmin();
+    }
+
+    loadAdmin();
+  </script>
+</body>
+</html>
