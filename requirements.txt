@@ -3,6 +3,8 @@ uvicorn
 jinja2
 python-multipart
 httpx
+psycopg2-binary
 pywebpush
+py-vapid
 cryptography
 pillow
