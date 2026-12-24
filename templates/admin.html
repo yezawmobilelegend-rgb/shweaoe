@@ -61,6 +61,7 @@
     </div>
 
     <div id="sseStatus" class="text-xs text-slate-400">🔌 Live updates: connecting...</div>
+    <div id="pushStats" class="text-xs text-emerald-300"></div>
 
     <!-- Board Data Display (MIX & BD) -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -120,7 +121,10 @@
       <h2 class="font-bold text-purple-300">📢 Send Notification to All Users</h2>
       <input id="notifTitle" placeholder="Title (e.g. မောင်းထွက်ပြီ)" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
       <textarea id="notifMessage" rows="2" placeholder="Message body..." class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm"></textarea>
-      <button onclick="sendNotif()" class="bg-purple-500 hover:bg-purple-400 text-white font-bold px-4 py-2 rounded-lg text-sm">Send to All Users</button>
+      <div class="flex gap-2">
+        <button onclick="sendNotif()" class="bg-purple-500 hover:bg-purple-400 text-white font-bold px-4 py-2 rounded-lg text-sm">Send to All Users</button>
+        <button onclick="testPush()" class="bg-sky-600 hover:bg-sky-500 text-white font-bold px-4 py-2 rounded-lg text-sm">🧪 Test Push</button>
+      </div>
     </div>
 
     <!-- Users & Password -->
@@ -146,6 +150,7 @@
   <script>
     let boardRowsById = {};
     let deferredPrompt = null;
+    let sse = null;
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
@@ -170,6 +175,7 @@
       if (data.authenticated) {
         document.getElementById('pinModal').classList.add('hidden');
         loadAdmin();
+        setupSSE();
       }
     }
 
@@ -190,73 +196,87 @@
       document.getElementById('adminPinInput').value = '';
       document.getElementById('pinModal').classList.add('hidden');
       loadAdmin();
+      setupSSE();
     }
 
     async function logoutAdmin() {
       await fetch('/api/admin/logout', { method: 'POST' });
+      if (sse) { sse.close(); sse = null; }
       document.getElementById('pinModal').classList.remove('hidden');
     }
 
     async function loadAdmin() {
-      const cfgRes = await fetch('/api/admin/settings');
-      if (cfgRes.status === 401) {
-        document.getElementById('pinModal').classList.remove('hidden');
-        return;
-      }
-      const cfg = await cfgRes.json();
-      document.getElementById('apiUrl').value = cfg.football_api_url || '';
-      document.getElementById('apiKey').value = cfg.football_api_key || '';
+      try {
+        const [cfgRes, mixRes, bdRes, usersRes, slipsRes, statsRes] = await Promise.all([
+          fetch('/api/admin/settings'),
+          fetch('/api/boards/MIX'),
+          fetch('/api/boards/BD'),
+          fetch('/api/users'),
+          fetch('/api/slips'),
+          fetch('/api/admin/push-stats'),
+        ]);
+        if (cfgRes.status === 401) {
+          document.getElementById('pinModal').classList.remove('hidden');
+          return;
+        }
+        const [cfg, mixBoard, bdBoard, users, slips, stats] = await Promise.all([
+          cfgRes.json(), mixRes.json(), bdRes.json(), usersRes.json(), slipsRes.json(), statsRes.json(),
+        ]);
 
-      const mixBoard = await (await fetch('/api/boards/MIX')).json();
-      const bdBoard = await (await fetch('/api/boards/BD')).json();
-      document.getElementById('mixDate').value = mixBoard.meta.board_date;
+        document.getElementById('pushStats').innerText =
+          `🔔 Push Subscribers: ${stats.subscriptions} | WebPush: ${stats.webpush_available ? 'OK' : 'OFF'}`;
 
-      boardRowsById = {};
-      mixBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'MIX'});
-      bdBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'BD'});
+        document.getElementById('apiUrl').value = cfg.football_api_url || '';
+        document.getElementById('apiKey').value = cfg.football_api_key || '';
+        document.getElementById('mixDate').value = mixBoard.meta.board_date;
 
-      renderAdminBoard('adminBoardMix', mixBoard.rows);
-      renderAdminBoard('adminBoardBd', bdBoard.rows);
+        boardRowsById = {};
+        mixBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'MIX'});
+        bdBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'BD'});
 
-      const users = await (await fetch('/api/users')).json();
-      document.getElementById('usersBox').innerHTML = users.map((u) => `
-        <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-800 px-3 py-2 rounded-lg">
-          <span><strong>${esc(u.username)}</strong> — <span class="text-emerald-300">${Number(u.balance).toLocaleString()} ကျပ်</span> <span class="text-xs text-slate-400">${esc(u.note || '')}</span></span>
-          <div class="flex flex-wrap gap-1 items-center">
-            <input type="number" id="bal_${u.id}" value="${u.balance}" min="0" max="10000000" step="1000"
-              class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-xs w-32" />
-            <button onclick="setBalance(${u.id})" class="bg-amber-600 px-2 py-1 rounded text-xs font-bold">Set</button>
-            <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
-            <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
-            <button onclick="resetPass(${u.id},'${esc(u.username)}')" class="bg-sky-600 px-2 py-1 rounded text-xs">Reset Pass</button>
-            <button onclick="deleteUser(${u.id},'${esc(u.username)}')" class="bg-red-700 px-2 py-1 rounded text-xs">🗑 Delete</button>
-          </div>
-        </div>
-      `).join('');
+        renderAdminBoard('adminBoardMix', mixBoard.rows);
+        renderAdminBoard('adminBoardBd', bdBoard.rows);
 
-      const slips = await (await fetch('/api/slips')).json();
-      document.getElementById('slipsBox').innerHTML = slips.map((s) => `
-        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
-          <div class="flex justify-between font-bold">
-            <span>#${s.id} · ${esc(s.username)} · ${esc(s.slip_type)} · Stake ${Number(s.stake).toLocaleString()}</span>
-            <span>${esc(s.status)}</span>
-          </div>
-          ${(s.legs || []).map((l, i) => `
-            <div class="flex flex-wrap gap-2 items-center bg-slate-900 p-2 rounded">
-              <span class="flex-1">${esc(l.label)}</span>
-              <select id="out_${s.id}_${i}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1">
-                ${['PENDING','WIN','LOSE','DRAW','PLUS_PCT','MINUS_PCT'].map((o) => `<option ${l.outcome===o?'selected':''}>${o}</option>`).join('')}
-              </select>
-              <input id="pct_${s.id}_${i}" type="number" value="${l.pct || 0}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-20" placeholder="%" />
+        document.getElementById('usersBox').innerHTML = users.map((u) => `
+          <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-800 px-3 py-2 rounded-lg">
+            <span><strong>${esc(u.username)}</strong> — <span class="text-emerald-300">${Number(u.balance).toLocaleString()} ကျပ်</span> <span class="text-xs text-slate-400">${esc(u.note || '')}</span></span>
+            <div class="flex flex-wrap gap-1 items-center">
+              <input type="number" id="bal_${u.id}" value="${u.balance}" min="0" max="10000000" step="1000"
+                class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-xs w-32" />
+              <button onclick="setBalance(${u.id})" class="bg-amber-600 px-2 py-1 rounded text-xs font-bold">Set</button>
+              <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
+              <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
+              <button onclick="resetPass(${u.id},'${esc(u.username)}')" class="bg-sky-600 px-2 py-1 rounded text-xs">Reset Pass</button>
+              <button onclick="deleteUser(${u.id},'${esc(u.username)}')" class="bg-red-700 px-2 py-1 rounded text-xs">🗑 Delete</button>
             </div>
-          `).join('')}
-          <div class="flex gap-2">
-            <button onclick="settle(${s.id},'WIN')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded">WIN (YZM)</button>
-            <button onclick="settle(${s.id},'LOSE')" class="bg-red-600 font-bold px-3 py-1 rounded">LOSE</button>
-            <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
           </div>
-        </div>
-      `).join('') || '<div class="text-slate-400 p-3">Slip မရှိသေးပါ။</div>';
+        `).join('');
+
+        document.getElementById('slipsBox').innerHTML = slips.map((s) => `
+          <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
+            <div class="flex justify-between font-bold">
+              <span>#${s.id} · ${esc(s.username)} · ${esc(s.slip_type)} · Stake ${Number(s.stake).toLocaleString()}</span>
+              <span>${esc(s.status)}</span>
+            </div>
+            ${(s.legs || []).map((l, i) => `
+              <div class="flex flex-wrap gap-2 items-center bg-slate-900 p-2 rounded">
+                <span class="flex-1">${esc(l.label)}</span>
+                <select id="out_${s.id}_${i}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1">
+                  ${['PENDING','WIN','LOSE','DRAW','PLUS_PCT','MINUS_PCT'].map((o) => `<option ${l.outcome===o?'selected':''}>${o}</option>`).join('')}
+                </select>
+                <input id="pct_${s.id}_${i}" type="number" value="${l.pct || 0}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-20" placeholder="%" />
+              </div>
+            `).join('')}
+            <div class="flex gap-2">
+              <button onclick="settle(${s.id},'WIN')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded">WIN (YZM)</button>
+              <button onclick="settle(${s.id},'LOSE')" class="bg-red-600 font-bold px-3 py-1 rounded">LOSE</button>
+              <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
+            </div>
+          </div>
+        `).join('') || '<div class="text-slate-400 p-3">Slip မရှိသေးပါ။</div>';
+      } catch (e) {
+        console.warn('loadAdmin error', e);
+      }
     }
 
     function renderAdminBoard(containerId, rows) {
@@ -391,6 +411,12 @@
       alert('✅ Notification ပို့ပြီးပါပြီ။');
     }
 
+    async function testPush() {
+      const res = await fetch('/api/admin/test-push', { method: 'POST' });
+      if (!res.ok) { alert('Test failed'); return; }
+      alert('✅ Test Push ပို့ပြီးပါပြီ။');
+    }
+
     async function createUser() {
       const res = await fetch('/api/users', {
         method: 'POST', headers: {'Content-Type':'application/json'},
@@ -460,7 +486,6 @@
       loadAdmin();
     }
 
-    let sse = null;
     function setupSSE() {
       if (sse) sse.close();
       sse = new EventSource('/api/events');
@@ -480,12 +505,21 @@
       };
     }
 
+    setInterval(() => {
+      const modalVisible = !document.getElementById('pinModal').classList.contains('hidden');
+      if (!document.hidden && !modalVisible) loadAdmin();
+    }, 12000);
+
+    document.addEventListener('visibilitychange', () => {
+      const modalVisible = !document.getElementById('pinModal').classList.contains('hidden');
+      if (!document.hidden && !modalVisible) loadAdmin();
+    });
+
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {}));
     }
 
     checkSessionAndLoad();
-    setupSSE();
   </script>
 </body>
 </html>
