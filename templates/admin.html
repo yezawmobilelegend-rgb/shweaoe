@@ -10,4 +10,484 @@
 </head>
 <body class="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6">
   <!-- Admin Password Modal -->
-  <div id="pinModal" class="fixed inset
+  <div id="pinModal" class="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-sm space-y-3">
+      <h2 class="text-lg font-extrabold text-amber-300">Admin Password ထည့်ပါ</h2>
+      <p class="text-xs text-slate-400">Admin panel ဝင်ရန် Password ရိုက်ထည့်ပါ။</p>
+      <input id="adminPinInput" type="password" placeholder="Password"
+        onkeydown="if(event.key==='Enter')loginAdmin()"
+        class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+      <div id="pinError" class="hidden text-xs text-red-400"></div>
+      <button onclick="loginAdmin()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 rounded-lg text-sm">ဝင်မည်</button>
+    </div>
+  </div>
+
+  <!-- Edit Row Modal -->
+  <div id="editRowModal" class="fixed inset-0 bg-slate-950/95 flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-lg space-y-3">
+      <h2 class="text-lg font-bold text-amber-300">Edit Match Row</h2>
+      <div class="grid grid-cols-2 gap-2 text-sm">
+        <input id="editTime" placeholder="Time" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <input id="editHdp" placeholder="HDP" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <input id="editHome" placeholder="Home" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <input id="editAway" placeholder="Away" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <input id="editOu" placeholder="OU" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <select id="editFinished" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5">
+          <option value="0">Not Finished</option>
+          <option value="1">Finished (FT)</option>
+        </select>
+        <input id="editHomeScore" type="number" placeholder="Home Score" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+        <input id="editAwayScore" type="number" placeholder="Away Score" class="bg-slate-800 border border-slate-600 rounded px-2 py-1.5" />
+      </div>
+      <div class="flex gap-2">
+        <button onclick="saveRowEdit()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded flex-1">Save</button>
+        <button onclick="closeEditRow()" class="bg-slate-700 px-4 py-2 rounded">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-7xl mx-auto space-y-5">
+    <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-900 border border-slate-700 rounded-2xl p-4">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.jpg" class="w-10 h-10 rounded-lg object-cover" />
+        <h1 class="text-xl font-extrabold text-amber-300">ရွှေအိုး · Admin Console</h1>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="installBtn" onclick="installApp()" class="hidden text-xs bg-purple-600 hover:bg-purple-500 px-3 py-2 rounded-lg font-bold">⬇ Install App</button>
+        <button onclick="loadAdmin()" class="text-xs bg-sky-600 hover:bg-sky-500 px-3 py-2 rounded-lg font-bold">🔄 Refresh</button>
+        <a href="/" class="text-xs bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg">User Portal</a>
+        <button onclick="logoutAdmin()" class="text-xs bg-red-600 hover:bg-red-500 font-bold px-3 py-2 rounded-lg">Logout</button>
+      </div>
+    </div>
+
+    <div id="sseStatus" class="text-xs text-slate-400">🔌 Live updates: connecting...</div>
+
+    <!-- Board Data Display (MIX & BD) -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-amber-300">📋 MIX Board Rows</h2>
+        <div id="adminBoardMix" class="space-y-2 text-sm max-h-96 overflow-y-auto"></div>
+      </div>
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sky-300">📋 BD Board Rows</h2>
+        <div id="adminBoardBd" class="space-y-2 text-sm max-h-96 overflow-y-auto"></div>
+      </div>
+    </div>
+
+    <!-- Football Data API -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Football Data API (Auto Goal Score Sync)</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <input id="apiUrl" type="text" placeholder="API Endpoint URL" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <input id="apiKey" type="text" placeholder="API Key (optional)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+        <div class="flex gap-2">
+          <button onclick="saveApiConfig()" class="bg-sky-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Save API</button>
+          <button onclick="syncScores()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">Sync Scores</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Publish & BD Slot Lock -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-amber-300">မောင်းဇယား ထည့်သွင်း & ထုတ်ပြန်ရန်</h2>
+        <div class="flex gap-2">
+          <input id="mixDate" type="date" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+          <input id="mixTime" type="text" value="22:00" placeholder="Time" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm w-28" />
+        </div>
+        <textarea id="mixBulk" rows="4" placeholder="PSG 1-50 vs လိုင်ယွန်/4+20" class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex gap-2">
+          <button onclick="bulkAdd('MIX')" class="bg-slate-700 hover:bg-slate-600 font-bold px-4 py-2 rounded-lg text-sm">ပွဲထည့်မည်</button>
+          <button onclick="publishMix()" class="bg-emerald-500 text-slate-950 font-bold px-4 py-2 rounded-lg text-sm">မောင်း ထွက်ရှိကြောင်း ပို့မည်</button>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-sky-300">BD Slot Lock / Release & Notification</h2>
+        <textarea id="bdBulk" rows="3" placeholder="PSG 1-50 vs လိုင်ယွန်/4+20" class="w-full bg-slate-800 border border-slate-600 rounded-lg p-3 text-sm"></textarea>
+        <div class="flex flex-wrap gap-2 items-center">
+          <input id="bdSlot" type="text" value="7:00" placeholder="Time (e.g. 7:00)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm w-32" />
+          <button onclick="bulkAdd('BD')" class="bg-slate-700 font-bold px-3 py-2 rounded-lg text-sm">BD ပွဲထည့်</button>
+          <button onclick="setBdLock(true)" class="bg-amber-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Lock (Update)</button>
+          <button onclick="setBdLock(false)" class="bg-emerald-500 text-slate-950 font-bold px-3 py-2 rounded-lg text-sm">Release & Notify</button>
+        </div>
+        <p class="text-xs text-slate-400">💡 Time input ကို ကြိုက်သလို ရိုက်နိုင်ပါသည် (ဥပမာ 6:30, 9:45, 11:15)</p>
+      </div>
+    </div>
+
+    <!-- Send Notification -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-purple-300">📢 Send Notification to All Users</h2>
+      <input id="notifTitle" placeholder="Title (e.g. မောင်းထွက်ပြီ)" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+      <textarea id="notifMessage" rows="2" placeholder="Message body..." class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm"></textarea>
+      <button onclick="sendNotif()" class="bg-purple-500 hover:bg-purple-400 text-white font-bold px-4 py-2 rounded-lg text-sm">Send to All Users</button>
+    </div>
+
+    <!-- Users & Password -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-emerald-300">Users, Password & Balance</h2>
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-2">
+        <input id="uName" placeholder="Username" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uPass" type="password" placeholder="Password (min 4)" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uBal" type="number" value="100000" min="0" max="10000000" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <input id="uNote" placeholder="Note" class="bg-slate-800 border border-slate-600 rounded-lg p-2 text-sm" />
+        <button onclick="createUser()" class="bg-emerald-500 text-slate-950 font-bold rounded-lg p-2 text-sm">Create User</button>
+      </div>
+      <div id="usersBox" class="space-y-2 text-sm"></div>
+    </div>
+
+    <!-- Slips Settlement -->
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <h2 class="font-bold text-amber-300">Slips Settlement (YZM Legs)</h2>
+      <div id="slipsBox" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <script>
+    let boardRowsById = {};
+    let deferredPrompt = null;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBtn')?.classList.remove('hidden');
+    });
+
+    function installApp() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(() => {
+        deferredPrompt = null;
+        document.getElementById('installBtn')?.classList.add('hidden');
+      });
+    }
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+
+    async function checkSessionAndLoad() {
+      const res = await fetch('/api/admin/session');
+      const data = await res.json();
+      if (data.authenticated) {
+        document.getElementById('pinModal').classList.add('hidden');
+        loadAdmin();
+      }
+    }
+
+    async function loginAdmin() {
+      const pin = document.getElementById('adminPinInput').value;
+      const errEl = document.getElementById('pinError');
+      errEl.classList.add('hidden');
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        errEl.innerText = d.detail || 'Password မှားယွင်းနေပါသည်။';
+        return errEl.classList.remove('hidden');
+      }
+      document.getElementById('adminPinInput').value = '';
+      document.getElementById('pinModal').classList.add('hidden');
+      loadAdmin();
+    }
+
+    async function logoutAdmin() {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      document.getElementById('pinModal').classList.remove('hidden');
+    }
+
+    async function loadAdmin() {
+      const cfgRes = await fetch('/api/admin/settings');
+      if (cfgRes.status === 401) {
+        document.getElementById('pinModal').classList.remove('hidden');
+        return;
+      }
+      const cfg = await cfgRes.json();
+      document.getElementById('apiUrl').value = cfg.football_api_url || '';
+      document.getElementById('apiKey').value = cfg.football_api_key || '';
+
+      const mixBoard = await (await fetch('/api/boards/MIX')).json();
+      const bdBoard = await (await fetch('/api/boards/BD')).json();
+      document.getElementById('mixDate').value = mixBoard.meta.board_date;
+
+      boardRowsById = {};
+      mixBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'MIX'});
+      bdBoard.rows.forEach(r => boardRowsById[r.id] = {...r, _board: 'BD'});
+
+      renderAdminBoard('adminBoardMix', mixBoard.rows);
+      renderAdminBoard('adminBoardBd', bdBoard.rows);
+
+      const users = await (await fetch('/api/users')).json();
+      document.getElementById('usersBox').innerHTML = users.map((u) => `
+        <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-800 px-3 py-2 rounded-lg">
+          <span><strong>${esc(u.username)}</strong> — <span class="text-emerald-300">${Number(u.balance).toLocaleString()} ကျပ်</span> <span class="text-xs text-slate-400">${esc(u.note || '')}</span></span>
+          <div class="flex flex-wrap gap-1 items-center">
+            <input type="number" id="bal_${u.id}" value="${u.balance}" min="0" max="10000000" step="1000"
+              class="bg-slate-700 border border-slate-600 rounded px-2 py-1 text-xs w-32" />
+            <button onclick="setBalance(${u.id})" class="bg-amber-600 px-2 py-1 rounded text-xs font-bold">Set</button>
+            <button onclick="adjBal(${u.id},50000)" class="bg-emerald-600 px-2 py-1 rounded text-xs">+50k</button>
+            <button onclick="adjBal(${u.id},-50000)" class="bg-red-600 px-2 py-1 rounded text-xs">-50k</button>
+            <button onclick="resetPass(${u.id},'${esc(u.username)}')" class="bg-sky-600 px-2 py-1 rounded text-xs">Reset Pass</button>
+            <button onclick="deleteUser(${u.id},'${esc(u.username)}')" class="bg-red-700 px-2 py-1 rounded text-xs">🗑 Delete</button>
+          </div>
+        </div>
+      `).join('');
+
+      const slips = await (await fetch('/api/slips')).json();
+      document.getElementById('slipsBox').innerHTML = slips.map((s) => `
+        <div class="bg-slate-800 border border-slate-700 rounded-xl p-3 space-y-2 text-xs">
+          <div class="flex justify-between font-bold">
+            <span>#${s.id} · ${esc(s.username)} · ${esc(s.slip_type)} · Stake ${Number(s.stake).toLocaleString()}</span>
+            <span>${esc(s.status)}</span>
+          </div>
+          ${(s.legs || []).map((l, i) => `
+            <div class="flex flex-wrap gap-2 items-center bg-slate-900 p-2 rounded">
+              <span class="flex-1">${esc(l.label)}</span>
+              <select id="out_${s.id}_${i}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1">
+                ${['PENDING','WIN','LOSE','DRAW','PLUS_PCT','MINUS_PCT'].map((o) => `<option ${l.outcome===o?'selected':''}>${o}</option>`).join('')}
+              </select>
+              <input id="pct_${s.id}_${i}" type="number" value="${l.pct || 0}" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 w-20" placeholder="%" />
+            </div>
+          `).join('')}
+          <div class="flex gap-2">
+            <button onclick="settle(${s.id},'WIN')" class="bg-emerald-500 text-slate-950 font-bold px-3 py-1 rounded">WIN (YZM)</button>
+            <button onclick="settle(${s.id},'LOSE')" class="bg-red-600 font-bold px-3 py-1 rounded">LOSE</button>
+            <button onclick="settle(${s.id},'PENDING')" class="bg-amber-500 text-slate-950 font-bold px-3 py-1 rounded">PENDING</button>
+          </div>
+        </div>
+      `).join('') || '<div class="text-slate-400 p-3">Slip မရှိသေးပါ။</div>';
+    }
+
+    function renderAdminBoard(containerId, rows) {
+      const el = document.getElementById(containerId);
+      if (!rows || !rows.length) {
+        el.innerHTML = '<div class="text-slate-400 text-xs p-3">ပွဲစဉ် မရှိပါ</div>';
+        return;
+      }
+      el.innerHTML = rows.map(r => `
+        <div class="bg-slate-800 p-2 rounded flex flex-wrap justify-between items-center gap-2">
+          <div class="flex-1 text-xs">
+            <span class="text-amber-300 font-bold">${esc(r.time_text)}</span>
+            <span class="ml-2 bg-slate-700 px-1 rounded">${esc(r.hdp_text)}</span>
+            <span class="ml-2 font-bold">${esc(r.home)} vs ${esc(r.away)}</span>
+            <span class="ml-2 text-emerald-300">${esc(r.ou_text)}</span>
+            ${r.is_finished ? `<span class="ml-2 text-red-300 font-bold">FT ${r.home_score}-${r.away_score}</span>` : (r.home_score !== null && r.away_score !== null ? `<span class="ml-2 text-amber-300">${r.home_score}-${r.away_score}</span>` : '')}
+            ${r.slot_locked ? '<span class="ml-2 text-red-400">🔒 Locked</span>' : ''}
+          </div>
+          <div class="flex gap-1">
+            <button onclick="editRow(${r.id})" class="bg-sky-600 px-2 py-1 rounded text-xs">✏ Edit</button>
+            <button onclick="deleteRow(${r.id})" class="bg-red-600 px-2 py-1 rounded text-xs">🗑 Del</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function editRow(id) {
+      const r = boardRowsById[id];
+      if (!r) return;
+      document.getElementById('editTime').value = r.time_text || '';
+      document.getElementById('editHdp').value = r.hdp_text || '';
+      document.getElementById('editHome').value = r.home || '';
+      document.getElementById('editAway').value = r.away || '';
+      document.getElementById('editOu').value = r.ou_text || '';
+      document.getElementById('editFinished').value = r.is_finished ? '1' : '0';
+      document.getElementById('editHomeScore').value = r.home_score ?? '';
+      document.getElementById('editAwayScore').value = r.away_score ?? '';
+      document.getElementById('editRowModal').dataset.rowId = id;
+      document.getElementById('editRowModal').classList.remove('hidden');
+    }
+
+    function closeEditRow() {
+      document.getElementById('editRowModal').classList.add('hidden');
+    }
+
+    async function saveRowEdit() {
+      const id = document.getElementById('editRowModal').dataset.rowId;
+      const payload = {
+        time_text: document.getElementById('editTime').value,
+        hdp_text: document.getElementById('editHdp').value,
+        home: document.getElementById('editHome').value,
+        away: document.getElementById('editAway').value,
+        ou_text: document.getElementById('editOu').value,
+        is_finished: Number(document.getElementById('editFinished').value),
+      };
+      const hs = document.getElementById('editHomeScore').value;
+      const as = document.getElementById('editAwayScore').value;
+      if (hs !== '') payload.home_score = Number(hs);
+      if (as !== '') payload.away_score = Number(as);
+      const res = await fetch(`/api/admin/boards/rows/${id}`, {
+        method: 'PATCH', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) { alert('Save failed'); return; }
+      closeEditRow();
+      loadAdmin();
+    }
+
+    async function deleteRow(id) {
+      if (!confirm('Delete this match row?')) return;
+      await fetch(`/api/admin/boards/rows/${id}`, { method: 'DELETE' });
+      loadAdmin();
+    }
+
+    async function saveApiConfig() {
+      await fetch('/api/admin/settings', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ football_api_url: apiUrl.value, football_api_key: apiKey.value })
+      });
+      alert('API Saved');
+    }
+
+    async function syncScores() {
+      const res = await fetch('/api/admin/sync-scores', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { alert(d.detail || 'Sync failed'); return; }
+      alert(d.detail || `Updated: ${d.updated}`);
+      loadAdmin();
+    }
+
+    async function bulkAdd(bt) {
+      const time_text = bt === 'MIX' ? mixTime.value : bdSlot.value;
+      const bulk_text = bt === 'MIX' ? mixBulk.value : bdBulk.value;
+      const res = await fetch(`/api/admin/boards/${bt}/bulk`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ time_text, bulk_text })
+      });
+      if (!res.ok) { alert('Add failed'); return; }
+      if (bt === 'MIX') mixBulk.value = ''; else bdBulk.value = '';
+      await loadAdmin();
+    }
+
+    async function publishMix() {
+      await fetch('/api/admin/boards/MIX/publish', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ board_date: mixDate.value })
+      });
+      alert('မောင်း ထွက်ရှိကြောင်း Notification ပို့ပြီးပါပြီ။');
+      loadAdmin();
+    }
+
+    async function setBdLock(locked) {
+      await fetch('/api/admin/bd-slots/lock', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ slot_time: bdSlot.value, locked, announce: !locked })
+      });
+      alert(locked ? 'Locked' : 'Released & Notified');
+      loadAdmin();
+    }
+
+    async function sendNotif() {
+      const title = document.getElementById('notifTitle').value;
+      const message = document.getElementById('notifMessage').value;
+      if (!message.trim()) { alert('Message required'); return; }
+      const res = await fetch('/api/admin/notify', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ title, message })
+      });
+      if (!res.ok) { alert('Send failed'); return; }
+      document.getElementById('notifTitle').value = '';
+      document.getElementById('notifMessage').value = '';
+      alert('✅ Notification ပို့ပြီးပါပြီ။');
+    }
+
+    async function createUser() {
+      const res = await fetch('/api/users', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          username: uName.value,
+          password: uPass.value,
+          balance: Number(uBal.value || 0),
+          note: uNote.value,
+        })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) return alert(d.detail || 'Create failed');
+      uName.value = ''; uPass.value = ''; uNote.value = '';
+      loadAdmin();
+    }
+
+    async function deleteUser(id, name) {
+      if (!confirm(`Delete user "${name}"? This cannot be undone.`)) return;
+      await fetch(`/api/users/${id}`, { method: 'DELETE' });
+      loadAdmin();
+    }
+
+    async function setBalance(id) {
+      const bal = Number(document.getElementById(`bal_${id}`).value);
+      if (bal < 0 || bal > 10000000) { alert('0 မှ 10,000,000 အတွင်း ထည့်ပါ'); return; }
+      const res = await fetch(`/api/users/${id}/set-balance`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ balance: bal })
+      });
+      if (!res.ok) { const d = await res.json().catch(()=>({})); alert(d.detail || 'Error'); return; }
+      loadAdmin();
+    }
+
+    async function resetPass(userId, username) {
+      const pw = prompt(`${username} အတွက် Password အသစ် (အနည်းဆုံး 4 လုံး) ရိုက်ပါ:`);
+      if (!pw) return;
+      const res = await fetch(`/api/users/${userId}/password`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ password: pw })
+      });
+      const d = await res.json().catch(() => ({}));
+      alert(res.ok ? 'Password ပြောင်းပြီးပါပြီ။' : (d.detail || 'Error'));
+    }
+
+    async function adjBal(id, delta) {
+      await fetch(`/api/users/${id}/balance`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ delta, detail: 'Admin panel adjust' })
+      });
+      loadAdmin();
+    }
+
+    async function settle(slipId, status) {
+      const slips = await (await fetch('/api/slips')).json();
+      const s = slips.find((x) => x.id === slipId);
+      const legs = (s.legs || []).map((l, i) => ({
+        ...l,
+        outcome: document.getElementById(`out_${slipId}_${i}`)?.value || l.outcome || 'PENDING',
+        pct: Number(document.getElementById(`pct_${slipId}_${i}`)?.value || 0),
+      }));
+      const res = await fetch(`/api/slips/${slipId}/settle`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ status, legs })
+      });
+      const d = await res.json();
+      alert(d.praise ? `${status}: ${d.praise}` : `Status: ${d.status}`);
+      loadAdmin();
+    }
+
+    // ---------- SSE live updates ----------
+    let sse = null;
+    function setupSSE() {
+      if (sse) sse.close();
+      sse = new EventSource('/api/events');
+      const st = document.getElementById('sseStatus');
+
+      sse.addEventListener('connected', () => {
+        if (st) st.innerHTML = '🟢 Live updates: connected';
+      });
+      sse.addEventListener('board_updated', () => loadAdmin());
+      sse.addEventListener('user_updated', () => loadAdmin());
+      sse.addEventListener('slip_placed', () => loadAdmin());
+      sse.addEventListener('slip_settled', () => loadAdmin());
+      sse.addEventListener('notification', () => loadAdmin());
+
+      sse.onerror = () => {
+        if (st) st.innerHTML = '🔴 Live updates: reconnecting...';
+      };
+    }
+
+    // Service Worker registration
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    }
+
+    checkSessionAndLoad();
+    setupSSE();
+  </script>
+</body>
+</html>
