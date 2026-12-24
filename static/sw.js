@@ -14,7 +14,6 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Never cache API responses
   if (url.pathname.startsWith('/api/')) return;
   if (event.request.method !== 'GET') return;
   event.respondWith(
@@ -32,8 +31,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'ရွှေအိုး';
   const options = {
     body: data.message || data.body || '',
-    icon: '/static/logo.jpg',
-    badge: '/static/logo.jpg',
+    icon: '/static/icon-192.png',
+    badge: '/static/icon-192.png',
     vibrate: [200, 100, 200],
     data: { url: data.url || '/' },
   };
