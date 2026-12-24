@@ -44,9 +44,14 @@
           <img src="/static/logo.jpg" class="w-6 h-6 rounded-full object-cover" />
           <span id="notifText">နောက်ဆုံးသတင်း စောင့်ဆိုင်းနေပါသည်...</span>
         </div>
+        <button id="notifPermBtn" onclick="ensureNotificationPermission()" class="hidden text-xs bg-amber-600 hover:bg-amber-500 px-3 py-2 rounded-xl font-bold">🔔 Enable Notifications</button>
+        <button id="installBtn" onclick="installApp()" class="hidden text-xs bg-purple-600 hover:bg-purple-500 px-3 py-2 rounded-xl font-bold">⬇ Install App</button>
+        <button onclick="loadAll()" class="bg-sky-600 text-xs px-3 py-2 rounded-xl font-bold">🔄 Refresh</button>
         <button onclick="logoutUser()" class="bg-slate-800 border border-slate-600 text-xs px-3 py-2 rounded-xl">အကောင့်ပြောင်း</button>
       </div>
     </div>
+
+    <div id="sseStatus" class="text-xs text-slate-400 px-2">🔌 Live updates: connecting...</div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-4 space-y-3">
@@ -103,6 +108,23 @@
     let openBdRowId = null;
     let mixLegs = [];
     let activeBdPick = null;
+    let deferredPrompt = null;
+    let pushSubscribed = false;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBtn')?.classList.remove('hidden');
+    });
+
+    function installApp() {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(() => {
+        deferredPrompt = null;
+        document.getElementById('installBtn')?.classList.add('hidden');
+      });
+    }
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
@@ -133,6 +155,7 @@
       sessionStorage.setItem('shweaoe_user', JSON.stringify(d));
       document.getElementById('userLoginModal').classList.add('hidden');
       await loadAll();
+      ensureNotificationPermission();
     }
 
     function logoutUser() {
@@ -147,6 +170,7 @@
       const users = await (await fetch('/api/users')).json();
       const found = users.find((u) => Number(u.id) === Number(currentUser.id));
       if (found) currentUser = found;
+      sessionStorage.setItem('shweaoe_user', JSON.stringify(currentUser));
       document.getElementById('activeUserName').innerText = currentUser.username;
       document.getElementById('activeUserBal').innerText = `${Number(currentUser.balance).toLocaleString()} ကျပ်`;
     }
@@ -158,13 +182,13 @@
 
     async function loadNotifications() {
       const items = await (await fetch('/api/notifications?limit=5')).json();
-      if (items.length) document.getElementById('notifText').innerText = `${items[0].message} (${items[0].created_at})`;
+      if (items.length) document.getElementById('notifText').innerText = `${items[0].message}`;
     }
 
     async function loadMixBoard() {
       const { meta, rows } = await (await fetch('/api/boards/MIX')).json();
       const html = rows.map((r) => {
-        const scoreText = r.home_score !== null && r.away_score !== null ? ` [${r.home_score}-${r.away_score}]` : '';
+        const scoreText = r.home_score !== null && r.away_score !== null ? ` [FT ${r.home_score}-${r.away_score}]` : '';
         const isOpen = openMixRowId === r.id;
         return `
           <div class="border-b border-slate-300">
@@ -254,12 +278,13 @@
       const html = rows.map((r) => {
         const locked = Number(meta.is_locked) === 1 || Number(r.slot_locked) === 1;
         const isOpen = openBdRowId === r.id;
+        const scoreText = r.home_score !== null && r.away_score !== null ? ` [FT ${r.home_score}-${r.away_score}]` : '';
         return `
           <div class="border-b border-slate-300">
             <button onclick="toggleBdPicker(${r.id})" class="w-full grid grid-cols-12 items-center p-2.5 text-left text-slate-900 hover:bg-sky-50 text-xs md:text-sm">
               <span class="col-span-2 font-bold">${esc(r.time_text)}</span>
               <span class="col-span-2 font-bold text-center bg-slate-100 rounded py-0.5">${esc(r.hdp_text)}</span>
-              <span class="col-span-6 font-extrabold text-center">${esc(r.home)} <span class="text-sky-700 mx-1">Vs</span> ${esc(r.away)}</span>
+              <span class="col-span-6 font-extrabold text-center">${esc(r.home)} <span class="text-sky-700 mx-1">Vs</span> ${esc(r.away)}${scoreText}</span>
               <span class="col-span-2 text-right font-bold">${locked ? '🔒 Update' : esc(r.ou_text)}</span>
             </button>
             ${isOpen ? `
@@ -355,8 +380,93 @@
       `).join('') || '<div class="text-slate-400 text-sm p-4">Slip မရှိသေးပါ။</div>';
     }
 
+    // ---------- Notifications ----------
+    async function ensureNotificationPermission() {
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        await subscribePush();
+        return;
+      }
+      if (Notification.permission === 'denied') return;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          await subscribePush();
+        }
+      } catch (e) {}
+    }
+
+    async function subscribePush() {
+      if (pushSubscribed) return;
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        const resp = await fetch('/api/push/vapid-public');
+        const vapidKey = (await resp.text()).trim();
+        if (!vapidKey) return;
+
+        const padding = '='.repeat((4 - (vapidKey.length % 4)) % 4);
+        const base64 = (vapidKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = atob(base64);
+        const arr = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; i++) arr[i] = rawData.charCodeAt(i);
+
+        const subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: arr,
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(subscription),
+        });
+        pushSubscribed = true;
+      } catch (e) {
+        console.warn('Push subscribe failed:', e);
+      }
+    }
+
+    function showBrowserNotification(title, message) {
+      if (!('Notification' in window)) return;
+      if (Notification.permission !== 'granted') return;
+      try {
+        new Notification(title || 'ရွှေအိုး', {
+          body: message || '',
+          icon: '/static/logo.jpg',
+        });
+      } catch (e) {}
+    }
+
+    // ---------- SSE ----------
+    let sse = null;
+    function setupSSE() {
+      if (sse) sse.close();
+      sse = new EventSource('/api/events');
+      const st = document.getElementById('sseStatus');
+
+      sse.addEventListener('connected', () => {
+        if (st) st.innerHTML = '🟢 Live updates: connected';
+      });
+      sse.addEventListener('board_updated', () => { loadMixBoard(); loadBdBoard(); });
+      sse.addEventListener('user_updated', () => refreshCurrentUserBalance());
+      sse.addEventListener('slip_settled', () => { refreshCurrentUserBalance(); loadSlips(); });
+      sse.addEventListener('notification', (e) => {
+        try {
+          const d = JSON.parse(e.data);
+          showBrowserNotification(d.title, d.message);
+          loadNotifications();
+        } catch (err) {}
+      });
+
+      sse.onerror = () => {
+        if (st) st.innerHTML = '🔴 Live updates: reconnecting...';
+      };
+    }
+
+    // Service Worker registration
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('/static/sw.js').catch(() => {}));
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
     }
 
     const savedUser = sessionStorage.getItem('shweaoe_user');
@@ -364,9 +474,11 @@
       currentUser = JSON.parse(savedUser);
       document.getElementById('userLoginModal').classList.add('hidden');
       loadAll();
+      ensureNotificationPermission();
     } else {
       loadNotifications();
     }
+    setupSSE();
   </script>
 </body>
 </html>
