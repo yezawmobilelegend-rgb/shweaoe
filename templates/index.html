@@ -13,8 +13,24 @@
   </style>
 </head>
 <body class="min-h-screen p-3 md:p-6">
+  <!-- User Login Modal -->
+  <div id="userLoginModal" class="fixed inset-0 bg-slate-950/90 flex items-center justify-center p-4 z-50">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-sm space-y-3">
+      <div class="flex items-center gap-3">
+        <img src="/static/logo.jpg" class="w-10 h-10 rounded-lg object-cover" />
+        <div>
+          <h2 class="text-base font-extrabold text-emerald-300">User Account Login</h2>
+          <p class="text-[11px] text-slate-400">Username နှင့် Password ရိုက်ထည့်ပါ</p>
+        </div>
+      </div>
+      <input id="loginUser" type="text" placeholder="Username (ဥပမာ user01)" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+      <input id="loginPass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')loginUser()" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm" />
+      <div id="loginError" class="hidden text-xs text-red-400"></div>
+      <button onclick="loginUser()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-2 rounded-lg text-sm">ဝင်မည်</button>
+    </div>
+  </div>
+
   <div class="max-w-7xl mx-auto space-y-4">
-    <!-- Header with Logo & Notification Banner -->
     <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900 border border-slate-700 rounded-2xl p-4">
       <div class="flex items-center gap-3">
         <img src="/static/logo.jpg" alt="ရွှေအိုး" class="w-12 h-12 rounded-xl object-cover border border-amber-400/60" />
@@ -23,20 +39,18 @@
           <p class="text-xs text-slate-400">မောင်းဇယား · BD ဇယား · User Portal</p>
         </div>
       </div>
-      <div id="notifBanner" class="flex items-center gap-2 bg-amber-500/15 border border-amber-400/40 rounded-xl px-3 py-2 text-xs text-amber-200">
-        <img src="/static/logo.jpg" class="w-6 h-6 rounded-full object-cover" />
-        <span id="notifText">နောက်ဆုံးသတင်း စောင့်ဆိုင်းနေပါသည်...</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="notifBanner" class="flex items-center gap-2 bg-amber-500/15 border border-amber-400/40 rounded-xl px-3 py-2 text-xs text-amber-200">
+          <img src="/static/logo.jpg" class="w-6 h-6 rounded-full object-cover" />
+          <span id="notifText">နောက်ဆုံးသတင်း စောင့်ဆိုင်းနေပါသည်...</span>
+        </div>
+        <button onclick="logoutUser()" class="bg-slate-800 border border-slate-600 text-xs px-3 py-2 rounded-xl">အကောင့်ပြောင်း</button>
       </div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Left: Mix Slip Only -->
       <div class="lg:col-span-4 space-y-3">
         <div class="bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <label class="text-xs text-slate-400 font-bold">User Account</label>
-            <select id="activeUserSelect" onchange="updateUserCard()" class="bg-slate-800 border border-slate-600 rounded-lg px-2 py-1.5 text-sm"></select>
-          </div>
           <div class="bg-emerald-500/10 border border-emerald-400/30 rounded-xl p-3 flex justify-between items-center">
             <div>
               <div id="activeUserName" class="font-bold text-sm">-</div>
@@ -68,7 +82,6 @@
         </div>
       </div>
 
-      <!-- Right: Boards & History -->
       <div class="lg:col-span-8 space-y-3">
         <div class="flex gap-2 bg-slate-900 p-2 rounded-xl border border-slate-700">
           <button id="tab-mix" onclick="switchTab('mix')" class="px-4 py-2 rounded-lg text-sm font-bold tab-active">မောင်းဇယား</button>
@@ -84,12 +97,12 @@
   </div>
 
   <script>
-    let users = [];
-    let mixRows = [];
+    let currentUser = null;
     let bdRows = [];
     let openMixRowId = null;
     let openBdRowId = null;
     let mixLegs = [];
+    let activeBdPick = null;
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 
@@ -101,41 +114,55 @@
       });
     }
 
+    async function loginUser() {
+      const username = document.getElementById('loginUser').value.trim();
+      const password = document.getElementById('loginPass').value;
+      const errEl = document.getElementById('loginError');
+      errEl.classList.add('hidden');
+      const res = await fetch('/api/users/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        errEl.innerText = d.detail || 'Login မှားယွင်းနေပါသည်။';
+        return errEl.classList.remove('hidden');
+      }
+      currentUser = d;
+      sessionStorage.setItem('shweaoe_user', JSON.stringify(d));
+      document.getElementById('userLoginModal').classList.add('hidden');
+      await loadAll();
+    }
+
+    function logoutUser() {
+      sessionStorage.removeItem('shweaoe_user');
+      currentUser = null;
+      document.getElementById('loginPass').value = '';
+      document.getElementById('userLoginModal').classList.remove('hidden');
+    }
+
+    async function refreshCurrentUserBalance() {
+      if (!currentUser) return;
+      const users = await (await fetch('/api/users')).json();
+      const found = users.find((u) => Number(u.id) === Number(currentUser.id));
+      if (found) currentUser = found;
+      document.getElementById('activeUserName').innerText = currentUser.username;
+      document.getElementById('activeUserBal').innerText = `${Number(currentUser.balance).toLocaleString()} ကျပ်`;
+    }
+
     async function loadAll() {
-      await Promise.all([loadNotifications(), loadUsers(), loadMixBoard(), loadBdBoard(), loadSlips()]);
+      await Promise.all([loadNotifications(), refreshCurrentUserBalance(), loadMixBoard(), loadBdBoard(), loadSlips()]);
       renderMixPreview();
     }
 
     async function loadNotifications() {
-      const res = await fetch('/api/notifications?limit=5');
-      const items = await res.json();
-      if (items.length) {
-        document.getElementById('notifText').innerText = `${items[0].message} (${items[0].created_at})`;
-      }
-    }
-
-    async function loadUsers() {
-      const res = await fetch('/api/users');
-      users = await res.json();
-      const sel = document.getElementById('activeUserSelect');
-      const prev = sel.value;
-      sel.innerHTML = users.map((u) => `<option value="${u.id}">${esc(u.username)}</option>`).join('');
-      if (prev && users.some((u) => String(u.id) === String(prev))) sel.value = prev;
-      updateUserCard();
-    }
-
-    function updateUserCard() {
-      const uid = Number(document.getElementById('activeUserSelect').value);
-      const u = users.find((x) => Number(x.id) === uid);
-      document.getElementById('activeUserName').innerText = u ? u.username : '-';
-      document.getElementById('activeUserBal').innerText = `${Number(u ? u.balance : 0).toLocaleString()} ကျပ်`;
-      loadSlips();
+      const items = await (await fetch('/api/notifications?limit=5')).json();
+      if (items.length) document.getElementById('notifText').innerText = `${items[0].message} (${items[0].created_at})`;
     }
 
     async function loadMixBoard() {
-      const res = await fetch('/api/boards/MIX');
-      const { meta, rows } = await res.json();
-      mixRows = rows;
+      const { meta, rows } = await (await fetch('/api/boards/MIX')).json();
       const html = rows.map((r) => {
         const scoreText = r.home_score !== null && r.away_score !== null ? ` [${r.home_score}-${r.away_score}]` : '';
         const isOpen = openMixRowId === r.id;
@@ -167,22 +194,15 @@
         </div>`;
     }
 
-    function toggleMixPicker(rowId) {
-      openMixRowId = openMixRowId === rowId ? null : rowId;
-      loadMixBoard();
-    }
+    function toggleMixPicker(rowId) { openMixRowId = openMixRowId === rowId ? null : rowId; loadMixBoard(); }
 
     function addMixLeg(rowId, market, pick, label) {
       const key = `${rowId}_${market}_${pick}`;
-      const existingIdx = mixLegs.findIndex((x) => String(x.row_id) === String(rowId));
-      if (existingIdx >= 0 && mixLegs[existingIdx].key === key) {
-        mixLegs.splice(existingIdx, 1);
-      } else {
-        if (existingIdx >= 0) mixLegs.splice(existingIdx, 1);
-        if (mixLegs.length >= 7) {
-          showMixError('စည်းကမ်းနှင့်မညီ၍ တင်မရပါ (အများဆုံး 7 သင်းသာ ရွေးနိုင်ပါသည်)။');
-          return;
-        }
+      const idx = mixLegs.findIndex((x) => String(x.row_id) === String(rowId));
+      if (idx >= 0 && mixLegs[idx].key === key) mixLegs.splice(idx, 1);
+      else {
+        if (idx >= 0) mixLegs.splice(idx, 1);
+        if (mixLegs.length >= 7) return showMixError('စည်းကမ်းနှင့်မညီ၍ တင်မရပါ (အများဆုံး 7 သင်းသာ ရွေးနိုင်ပါသည်)။');
         mixLegs.push({ key, row_id: String(rowId), market, pick, label, odds: 2.0, outcome: 'PENDING', pct: 0 });
       }
       openMixRowId = null;
@@ -190,17 +210,8 @@
       renderMixPreview();
     }
 
-    function showMixError(msg) {
-      const el = document.getElementById('mixError');
-      el.innerText = msg;
-      el.classList.remove('hidden');
-    }
-
-    function clearMixSlip() {
-      mixLegs = [];
-      document.getElementById('mixError').classList.add('hidden');
-      renderMixPreview();
-    }
+    function showMixError(msg) { const el = document.getElementById('mixError'); el.innerText = msg; el.classList.remove('hidden'); }
+    function clearMixSlip() { mixLegs = []; document.getElementById('mixError').classList.add('hidden'); renderMixPreview(); }
 
     function renderMixPreview() {
       document.getElementById('mixLegsBox').innerHTML = mixLegs.map((l, i) => `
@@ -209,50 +220,37 @@
           <button onclick="mixLegs.splice(${i},1);renderMixPreview()" class="text-red-400 font-bold">X</button>
         </div>
       `).join('');
-
       const stake = Number(document.getElementById('mixStake').value || 0);
-      const bonus = Math.round(stake * 0.05);
       let gross = stake;
       for (const _ of mixLegs) gross *= 2.0;
-      const net = mixLegs.length ? Math.round(gross * 0.82) : 0;
-
-      document.getElementById('mixBonusOut').innerText = `${bonus.toLocaleString()} ကျပ်`;
+      document.getElementById('mixBonusOut').innerText = `${Math.round(stake * 0.05).toLocaleString()} ကျပ်`;
       document.getElementById('mixCountOut').innerText = `${mixLegs.length} သင်း`;
-      document.getElementById('mixNetOut').innerText = `${net.toLocaleString()} ကျပ်`;
+      document.getElementById('mixNetOut').innerText = `${(mixLegs.length ? Math.round(gross * 0.82) : 0).toLocaleString()} ကျပ်`;
     }
 
     async function submitMixSlip() {
+      if (!currentUser) return logoutUser();
       const errEl = document.getElementById('mixError');
       errEl.classList.add('hidden');
       const stake = Number(document.getElementById('mixStake').value || 0);
-      const uid = Number(document.getElementById('activeUserSelect').value);
-      const user = users.find((u) => Number(u.id) === uid);
-
-      if (user && stake > Number(user.balance)) {
-        return showMixError('ငွေမလုံလောက်၍ တင်မရပါ။');
-      }
+      if (stake > Number(currentUser.balance)) return showMixError('ငွေမလုံလောက်၍ တင်မရပါ။');
       if (mixLegs.length < 3 || mixLegs.length > 7 || !mixLegs.some((l) => l.market === 'HDP')) {
         return showMixError('စည်းကမ်းနှင့်မညီ၍ တင်မရပါ။');
       }
-
       const res = await fetch('/api/slips', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: uid, mode: 'MIX', stake, legs: mixLegs }),
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ user_id: currentUser.id, mode: 'MIX', stake, legs: mixLegs }),
       });
       const data = await res.json();
       if (!res.ok) return showMixError(data.detail || 'တင်မရပါ။');
-
       clearMixSlip();
       await loadAll();
       alert(`မောင်းတင်ပြီးပါပြီ။ Bonus (5%): ${Number(data.bonus_amount).toLocaleString()} ကျပ်`);
     }
 
     async function loadBdBoard() {
-      const res = await fetch('/api/boards/BD');
-      const { meta, rows } = await res.json();
+      const { meta, rows } = await (await fetch('/api/boards/BD')).json();
       bdRows = rows;
-
       const html = rows.map((r) => {
         const locked = Number(meta.is_locked) === 1 || Number(r.slot_locked) === 1;
         const isOpen = openBdRowId === r.id;
@@ -287,7 +285,6 @@
             ` : ''}
           </div>`;
       }).join('');
-
       document.getElementById('panel-bd').innerHTML = `
         <div class="bg-slate-50 rounded-2xl overflow-hidden border border-slate-700">
           <div class="bg-slate-900 text-white px-4 py-2.5 flex justify-between font-bold text-sm">
@@ -298,74 +295,49 @@
         </div>`;
     }
 
-    let activeBdPick = null;
-    function toggleBdPicker(rowId) {
-      openBdRowId = openBdRowId === rowId ? null : rowId;
-      activeBdPick = null;
-      loadBdBoard();
-    }
-
+    function toggleBdPicker(rowId) { openBdRowId = openBdRowId === rowId ? null : rowId; activeBdPick = null; loadBdBoard(); }
     function openBdStakeBox(rowId, pick, label) {
       activeBdPick = { pick, label };
-      const box = document.getElementById(`bdStakeBox_${rowId}`);
       document.getElementById(`bdPickTitle_${rowId}`).innerText = `ရွေးချယ်မှု: ${label}`;
-      box.classList.remove('hidden');
+      document.getElementById(`bdStakeBox_${rowId}`).classList.remove('hidden');
       updateBdPreview(rowId);
     }
-
     function updateBdPreview(rowId) {
       const amt = Number(document.getElementById(`bdAmount_${rowId}`)?.value || 0);
-      const net = Math.round(amt * 0.95);
       const el = document.getElementById(`bdNetPreview_${rowId}`);
-      if (el) el.innerText = `ရမည့်ငွေ (5% Tax နုတ်ပြီး): ${net.toLocaleString()} ကျပ်`;
+      if (el) el.innerText = `ရမည့်ငွေ (5% Tax နုတ်ပြီး): ${Math.round(amt * 0.95).toLocaleString()} ကျပ်`;
     }
 
     async function submitBdSlip(rowId) {
+      if (!currentUser) return logoutUser();
       const row = bdRows.find((r) => Number(r.id) === Number(rowId));
       const errEl = document.getElementById(`bdErr_${rowId}`);
       errEl.classList.add('hidden');
       const stake = Number(document.getElementById(`bdAmount_${rowId}`).value || 0);
-      const uid = Number(document.getElementById('activeUserSelect').value);
-      const user = users.find((u) => Number(u.id) === uid);
-
-      if (user && stake > Number(user.balance)) {
+      if (stake > Number(currentUser.balance)) {
         errEl.innerText = 'ငွေမလုံလောက်၍ တင်မရပါ။';
         return errEl.classList.remove('hidden');
       }
       if (!activeBdPick) return;
-
       const market = (activeBdPick.pick === 'OVER' || activeBdPick.pick === 'UNDER') ? 'OU' : 'HDP';
       const leg = {
-        key: `BD_${rowId}_${activeBdPick.pick}`,
-        row_id: String(rowId),
-        market,
-        pick: activeBdPick.pick,
-        label: `BD ${row.home} Vs ${row.away} - ${activeBdPick.label}`,
-        odds: 1.95,
-        outcome: 'PENDING',
-        pct: 0,
+        key: `BD_${rowId}_${activeBdPick.pick}`, row_id: String(rowId), market, pick: activeBdPick.pick,
+        label: `BD ${row.home} Vs ${row.away} - ${activeBdPick.label}`, odds: 1.95, outcome: 'PENDING', pct: 0,
       };
-
       const res = await fetch('/api/slips', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: uid, mode: 'SINGLE', stake, legs: [leg] }),
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ user_id: currentUser.id, mode: 'SINGLE', stake, legs: [leg] }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        errEl.innerText = data.detail || 'တင်မရပါ။';
-        return errEl.classList.remove('hidden');
-      }
+      if (!res.ok) { errEl.innerText = data.detail || 'တင်မရပါ။'; return errEl.classList.remove('hidden'); }
       openBdRowId = null;
       await loadAll();
       alert(`BD တင်ပြီးပါပြီ။ ရမည့်ငွေ: ${Number(data.net_payout).toLocaleString()} ကျပ်`);
     }
 
     async function loadSlips() {
-      const uid = document.getElementById('activeUserSelect').value;
-      if (!uid) return;
-      const res = await fetch(`/api/slips?user_id=${uid}`);
-      const slips = await res.json();
+      if (!currentUser) return;
+      const slips = await (await fetch(`/api/slips?user_id=${currentUser.id}`)).json();
       document.getElementById('panel-history').innerHTML = slips.map((s) => `
         <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-1.5 text-xs">
           <div class="flex justify-between font-bold">
@@ -386,7 +358,15 @@
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => navigator.serviceWorker.register('/static/sw.js').catch(() => {}));
     }
-    loadAll();
+
+    const savedUser = sessionStorage.getItem('shweaoe_user');
+    if (savedUser) {
+      currentUser = JSON.parse(savedUser);
+      document.getElementById('userLoginModal').classList.add('hidden');
+      loadAll();
+    } else {
+      loadNotifications();
+    }
   </script>
 </body>
 </html>
