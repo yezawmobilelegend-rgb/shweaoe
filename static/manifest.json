@@ -11,7 +11,7 @@
       "src": "/static/logo.jpg",
       "sizes": "1024x1024",
       "type": "image/jpeg",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
