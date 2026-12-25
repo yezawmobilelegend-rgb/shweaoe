@@ -890,26 +890,38 @@ class ImportSelectedRequest(BaseModel):
 
 
 # ============================================================
-# HTML + SW ROUTES
+# HTML + SW ROUTES (GET + HEAD supported for Render health checks)
 # ============================================================
 def _serve_html(filename: str) -> HTMLResponse:
     path = TEMPLATES_DIR / filename
     if not path.exists():
-        raise HTTPException(status_code=404, detail=f"templates/{filename} not found")
+        try:
+            files = [p.name for p in TEMPLATES_DIR.iterdir()]
+        except Exception as e:
+            files = [f"ERR: {e}"]
+        raise HTTPException(
+            status_code=404,
+            detail=f"templates/{filename} not found. Dir={TEMPLATES_DIR}, files={files}",
+        )
     return FileResponse(path, media_type="text/html; charset=utf-8")
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    return {"ok": True}
+
+
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def user_portal():
     return _serve_html("index.html")
 
 
-@app.get("/admin", response_class=HTMLResponse)
+@app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def admin_portal():
     return _serve_html("admin.html")
 
 
-@app.get("/sw.js")
+@app.api_route("/sw.js", methods=["GET", "HEAD"])
 def serve_sw():
     path = STATIC_DIR / "sw.js"
     if not path.exists():
@@ -1609,7 +1621,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
 
             elif new_status == "WIN":
                 net = payout["net"]
-                praise = yz_praise_message(payout["profit"] - payout["tax"])
+                praise = yz_praise_message(payout["profit"] - payout["tax"], net_payout=net, stake=stake)
                 if credited == 0:
                     conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (net, user_id))
                     record_ledger(
@@ -2213,3 +2225,9 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
 
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows)})
     return {"ok": True, "board_type": bt, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, workers=1)
