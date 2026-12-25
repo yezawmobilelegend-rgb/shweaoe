@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ရွှေအိုး · Admin Console</title>
+<meta name="theme-color" content="#f59e0b">
+<link rel="manifest" href="/static/admin-manifest.json">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<style>
+:root {
+  --bg:#090d14; --card:#111827; --card2:#1f2937; --border:#374151;
+  --text:#e5e7eb; --muted:#9ca3af;
+  --green:#10b981; --green-dark:#059669;
+  --red:#ef4444; --gold:#f59e0b; --blue:#3b82f6;
+}
+* { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+body {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Myanmar","Myanmar Text",sans-serif;
+  background:var(--bg); color:var(--text); min-height:100vh; font-size:14px; line-height:1.5;
+}
+button {
+  cursor:pointer; font-family:inherit; font-size:13px; border:none;
+  border-radius:8px; padding:8px 14px; transition:all .15s;
+}
+button.primary { background:var(--green); color:#fff; font-weight:600; }
+button.primary:hover { background:var(--green-dark); }
+button.primary:disabled { background:#374151; color:#9ca3af; cursor:not-allowed; }
+button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+button.danger { background:var(--red); color:#fff; }
+button.sm { padding:5px 10px; font-size:12px; }
+button.win-btn { background:var(--green); color:#fff; }
+button.lose-btn { background:var(--red); color:#fff; }
+
+input, textarea, select {
+  background:var(--card2); color:var(--text); border:1px solid var(--border);
+  padding:8px 10px; border-radius:8px; font-family:inherit; font-size:13px;
+  width:100%;
+}
+textarea { min-height:90px; resize:vertical; }
+
+/* Login screen */
+#loginScreen {
+  display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;
+}
+.login-box {
+  background:var(--card); padding:32px 24px; border-radius:14px;
+  border:1px solid var(--border); width:100%; max-width:380px;
+  display:flex; flex-direction:column; gap:12px;
+  box-shadow:0 8px 30px rgba(0,0,0,.5);
+}
+.login-box h2 { color:var(--gold); text-align:center; }
+.login-box .err { color:var(--red); font-size:12px; text-align:center; }
+
+header {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:12px 16px; background:linear-gradient(135deg,#78350f,#b45309);
+  border-bottom:1px solid var(--gold); position:sticky; top:0; z-index:100;
+}
+.brand { font-size:16px; font-weight:700; color:#fff; }
+
+.tabs {
+  display:flex; background:var(--card); border-bottom:1px solid var(--border);
+  position:sticky; top:52px; z-index:90; overflow-x:auto;
+}
+.tab {
+  flex:0 0 auto; padding:12px 14px; background:transparent; color:var(--muted);
+  border-radius:0; border-bottom:2px solid transparent; font-weight:500;
+  white-space:nowrap; font-size:13px;
+}
+.tab.active { color:var(--gold); border-bottom-color:var(--gold); }
+
+main { padding:12px; padding-bottom:60px; }
+.panel { display:none; }
+.panel.active { display:block; }
+
+.panel-head {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-bottom:12px; flex-wrap:wrap; gap:8px;
+}
+.panel-head h3 { color:var(--gold); font-size:16px; }
+
+.empty { text-align:center; padding:30px 20px; color:var(--muted); font-size:13px; }
+
+.card {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+}
+.card-head {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-bottom:8px; font-weight:600;
+}
+.card-meta {
+  display:flex; gap:10px; font-size:12px; color:var(--muted);
+  flex-wrap:wrap; margin-bottom:8px;
+}
+.card-actions { display:flex; gap:6px; flex-wrap:wrap; }
+
+.user-card {
+  display:flex; justify-content:space-between; align-items:center;
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:10px 12px; margin-bottom:8px;
+  flex-wrap:wrap; gap:8px;
+}
+.user-info { flex:1; min-width:120px; }
+.user-info .name { font-weight:700; }
+.user-info .bal { color:var(--gold); font-weight:600; font-size:13px; }
+.user-info .note { font-size:11px; color:var(--muted); }
+
+.board-meta {
+  background:var(--card); border-radius:10px; padding:12px;
+  border-left:3px solid var(--gold); margin-bottom:12px;
+}
+.board-meta .date { font-weight:700; color:var(--gold); margin-bottom:4px; }
+.board-meta .rules { font-size:12px; color:var(--muted); white-space:pre-line; }
+
+.board-controls { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+
+.bulk-section { margin-bottom:16px; }
+.bulk-section textarea { margin-bottom:6px; }
+.bulk-actions { display:flex; gap:6px; flex-wrap:wrap; }
+.bulk-actions input { max-width:120px; }
+
+.board-row {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:10px 12px; margin-bottom:8px;
+}
+.board-row-head {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-bottom:6px; gap:8px; flex-wrap:wrap;
+}
+.board-row-head .time { color:var(--gold); font-weight:700; min-width:50px; }
+.board-row-head .teams { flex:1; font-weight:600; font-size:13px; }
+.board-row-lines {
+  display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:6px;
+  flex-wrap:wrap;
+}
+.board-row-lines .hdp { color:var(--blue); }
+.board-row-lines .ou { color:var(--gold); }
+.board-row-lines .scores { color:var(--green); font-weight:600; }
+.board-row-actions { display:flex; gap:6px; }
+
+.slip {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+  border-left:3px solid var(--gold);
+}
+.slip-head { display:flex; justify-content:space-between; margin-bottom:6px; font-weight:600; }
+.slip-meta { display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:8px; flex-wrap:wrap; }
+.leg-mini {
+  display:flex; justify-content:space-between; font-size:12px;
+  padding:4px 8px; background:var(--card2); border-radius:4px; margin-bottom:3px;
+}
+.settle-actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+
+.summary-card {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+}
+.summary-card h4 { color:var(--gold); margin-bottom:8px; font-size:14px; }
+.summary-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; font-size:12px; }
+.summary-grid .lbl { color:var(--muted); }
+.summary-grid .val { text-align:right; font-weight:600; }
+.summary-grid .val.plus { color:var(--green); }
+.summary-grid .val.minus { color:var(--red); }
+.summary-grid .val.gold { color:var(--gold); }
+
+.stmt-date {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+}
+.stmt-date-head {
+  display:flex; justify-content:space-between; font-weight:700;
+  margin-bottom:8px; color:var(--gold); flex-wrap:wrap; gap:6px;
+}
+.stmt-users { font-size:12px; margin-bottom:8px; }
+.stmt-users .u-row {
+  display:flex; justify-content:space-between; padding:3px 0;
+  border-bottom:1px dashed var(--border);
+}
+.stmt-users .u-row:last-child { border-bottom:none; }
+
+.import-controls {
+  display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:8px;
+  margin-bottom:12px;
+}
+@media (max-width:600px) { .import-controls { grid-template-columns:1fr 1fr; } }
+.import-fixture {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:8px; padding:10px; margin-bottom:6px;
+  display:flex; justify-content:space-between; align-items:center; gap:8px;
+}
+.import-fixture input[type="checkbox"] { width:auto; }
+.import-fixture .fx-info { flex:1; font-size:13px; }
+.import-fixture .fx-info small { color:var(--muted); display:block; }
+
+.alias-form { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-bottom:12px; }
+@media (max-width:600px) { .alias-form { grid-template-columns:1fr; } }
+.alias-row {
+  display:flex; justify-content:space-between; align-items:center;
+  background:var(--card); border:1px solid var(--border);
+  border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px;
+}
+.alias-row .local { font-weight:600; color:var(--gold); }
+.alias-row .api { color:var(--muted); font-size:12px; }
+
+.settings-section {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:14px; margin-bottom:12px;
+  display:flex; flex-direction:column; gap:8px;
+}
+.settings-section h4 { color:var(--gold); font-size:14px; }
+.settings-section .row-2 { display:flex; gap:8px; }
+
+.modal {
+  position:fixed; inset:0; background:rgba(0,0,0,.75);
+  display:flex; align-items:center; justify-content:center; z-index:1000;
+  padding:20px;
+}
+.modal-content {
+  background:var(--card); border:1px solid var(--gold);
+  border-radius:12px; padding:20px; width:100%; max-width:560px;
+  max-height:90vh; overflow-y:auto;
+}
+.modal-content h3 { color:var(--gold); margin-bottom:12px; }
+.edit-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+@media (max-width:500px) { .edit-grid { grid-template-columns:1fr; } }
+.edit-grid label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+.modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+
+.hidden { display:none !important; }
+
+.toast {
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+  background:#1f2937; color:#fff; padding:12px 20px; border-radius:8px;
+  font-size:13px; z-index:2000; box-shadow:0 4px 20px rgba(0,0,0,.5);
+  max-width:90%; text-align:center;
+}
+.toast.success { background:var(--green); }
+.toast.error { background:var(--red); }
+
+.push-stats { font-size:12px; color:var(--muted); padding:8px 0; }
+</style>
+</head>
+<body>
+
+<div id="loginScreen">
+  <div class="login-box">
+    <h2>🔐 Admin Login</h2>
+    <input id="adminPin" type="password" placeholder="Admin Password" autocomplete="current-password">
+    <button id="adminLoginBtn" class="primary">ဝင်မည်</button>
+    <div id="loginErr" class="err"></div>
+  </div>
+</div>
+
+<div id="adminApp" class="hidden">
+  <header>
+    <div class="brand">⚙️ ရွှေအိုး Admin</div>
+    <button id="logoutBtn" class="ghost sm">ထွက်မည်</button>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="users">Users</button>
+    <button class="tab" data-tab="board">Board</button>
+    <button class="tab" data-tab="settle">Settle</button>
+    <button class="tab" data-tab="summary">Summary</button>
+    <button class="tab" data-tab="statements">Statements</button>
+    <button class="tab" data-tab="import">Import</button>
+    <button class="tab" data-tab="aliases">Aliases</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <!-- USERS -->
+    <section id="tab-users" class="panel active">
+      <div class="panel-head">
+        <h3>Users</h3>
+        <button id="newUserBtn" class="primary sm">+ အသစ်</button>
+      </div>
+      <div id="usersList"></div>
+    </section>
+
+    <!-- BOARD -->
+    <section id="tab-board" class="panel">
+      <div class="panel-head">
+        <h3>Board Editor</h3>
+        <select id="boardSelector" style="width:auto;padding:5px 10px">
+          <option value="MIX">မောင်း (MIX)</option>
+          <option value="BD">BD</option>
+        </select>
+      </div>
+      <div id="boardMeta"></div>
+      <div class="board-controls">
+        <button id="syncScoresBtn" class="primary sm">🔄 Sync Scores</button>
+        <button id="autoSettleBtn" class="ghost sm">Auto Settle All</button>
+        <button id="publishBtn" class="primary sm">📢 Publish</button>
+      </div>
+      <div class="bulk-section">
+        <textarea id="bulkText" placeholder="Bulk append ပွဲစဉ်များ (တစ်ကြောင်းတစ်ပွဲ)
+ဥပမာ:
+ဖီအို vs ဘိုလော့နာ -60
+PSG vs လိုင်ယွန် 1-50
+ဘိုင်ယန် vs ဟော့ဖန်ဟိန်း 4-20"></textarea>
+        <div class="bulk-actions">
+          <input id="bulkTime" placeholder="Time" value="22:00">
+          <button id="bulkBtn" class="primary sm">Bulk Append</button>
+        </div>
+      </div>
+      <div id="boardRows"></div>
+    </section>
+
+    <!-- SETTLE -->
+    <section id="tab-settle" class="panel">
+      <div class="panel-head">
+        <h3>Pending Slips</h3>
+        <div style="display:flex;gap:6px">
+          <button id="refreshPendingBtn" class="ghost sm">Refresh</button>
+          <button id="autoSettle2Btn" class="primary sm">Auto Settle All</button>
+        </div>
+      </div>
+      <div id="pendingSlips"></div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section id="tab-summary" class="panel">
+      <div class="panel-head">
+        <h3>Daily / Weekly Summary</h3>
+        <button id="refreshSummaryBtn" class="ghost sm">Refresh</button>
+      </div>
+      <div id="summaryDaily"></div>
+      <div id="summaryWeekly"></div>
+    </section>
+
+    <!-- STATEMENTS -->
+    <section id="tab-statements" class="panel">
+      <div class="panel-head">
+        <h3>Statements (All Users)</h3>
+        <button id="refreshStmtBtn" class="ghost sm">Refresh</button>
+      </div>
+      <div id="adminStatements"></div>
+    </section>
+
+    <!-- IMPORT -->
+    <section id="tab-import" class="panel">
+      <div class="panel-head"><h3>Import from Football API</h3></div>
+      <div class="import-controls">
+        <select id="importBoard">
+          <option value="MIX">MIX</option>
+          <option value="BD">BD</option>
+        </select>
+        <input id="importDate" type="date">
+        <input id="importLeague" placeholder="League ID (optional)">
+        <button id="importPreviewBtn" class="primary sm">Preview</button>
+      </div>
+      <div id="importResults"></div>
+    </section>
+
+    <!-- ALIASES -->
+    <section id="tab-aliases" class="panel">
+      <div class="panel-head"><h3>Team Aliases</h3></div>
+      <div class="alias-form">
+        <input id="aliasApi" placeholder="API English name">
+        <input id="aliasLocal" placeholder="Local Burmese name">
+        <button id="aliasAddBtn" class="primary sm">Add</button>
+      </div>
+      <div id="aliasesList"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="panel">
+      <div class="panel-head"><h3>Settings</h3></div>
+      <div class="settings-section">
+        <h4>Football API</h4>
+        <input id="apiUrl" placeholder="API URL (e.g. https://v3.football.api-sports.io/fixtures)">
+        <input id="apiKey" placeholder="API Key">
+        <button id="saveApiBtn" class="primary sm" style="align-self:flex-start">Save API Config</button>
+      </div>
+      <div class="settings-section">
+        <h4>Notify</h4>
+        <input id="notifTitle" placeholder="Title" value="ရွှေအိုး">
+        <input id="notifMsg" placeholder="Message">
+        <div class="row-2">
+          <button id="notifSendBtn" class="primary sm">Send Notification</button>
+          <button id="testPushBtn" class="ghost sm">Test Push</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h4>Maintenance</h4>
+        <button id="cleanupBtn" class="ghost sm" style="align-self:flex-start">
+          🧹 Cleanup Old Records (&gt;7 days)
+        </button>
+        <div id="pushStats" class="push-stats"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Row Edit Modal -->
+<div id="rowModal" class="modal hidden">
+  <div class="modal-content">
+    <h3>Edit Row #<span id="editRowId"></span></h3>
+    <div class="edit-grid">
+      <label>Time <input id="eTime"></label>
+      <label>Home <input id="eHome"></label>
+      <label>Away <input id="eAway"></label>
+      <label>HDP <input id="eHdp"></label>
+      <label>Away HDP <input id="eAhdp"></label>
+      <label>OU <input id="eOu"></label>
+      <label>Home Score <input id="eHs" type="number"></label>
+      <label>Away Score <input id="eAs" type="number"></label>
+      <label>Home Odds <input id="eHo" type="number" step="0.01"></label>
+      <label>Away Odds <input id="eAo" type="number" step="0.01"></label>
+      <label>Over Odds <input id="eOo" type="number" step="0.01"></label>
+      <label>Under Odds <input id="eUo" type="number" step="0.01"></label>
+      <label>Finished
+        <select id="eFin"><option value="0">No</option><option value="1">Yes</option></select>
+      </label>
+      <label>Slot Locked
+        <select id="eLock"><option value="0">No</option><option value="1">Yes</option></select>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button id="cancelRowBtn" class="ghost">Cancel</button>
+      <button id="saveRowBtn" class="primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- User Create/Edit Modal -->
+<div id="userModal" class="modal hidden">
+  <div class="modal-content">
+    <h3 id="userModalTitle">New User</h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <input id="uUsername" placeholder="Username">
+      <input id="uPassword" type="password" placeholder="Password (min 4 chars)">
+      <input id="uBalance" type="number" placeholder="Opening Balance">
+      <input id="uNote" placeholder="Note (optional)">
+    </div>
+    <div class="modal-actions">
+      <button id="cancelUserBtn" class="ghost">Cancel</button>
+      <button id="saveUserBtn" class="primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Balance Adjust Modal -->
+<div id="balanceModal" class="modal hidden">
+  <div class="modal-content">
+    <h3>Balance Adjust · <span id="balUserName"></span></h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <input id="balDelta" type="number" placeholder="Delta (+/-)">
+      <input id="balDetail" placeholder="Detail (e.g. Top-up)">
+      <input id="balSet" type="number" placeholder="Or set exact balance">
+    </div>
+    <div class="modal-actions">
+      <button id="cancelBalBtn" class="ghost">Cancel</button>
+      <button id="balAdjustBtn" class="primary">Adjust</button>
+      <button id="balSetBtn" class="ghost">Set Exact</button>
+    </div>
+  </div>
+</div>
+
+<!-- Password Reset Modal -->
+<div id="pwModal" class="modal hidden">
+  <div class="modal-content">
+    <h3>Reset Password · <span id="pwUserName"></span></h3>
+    <input id="pwNew" type="password" placeholder="New password (min 4 chars)">
+    <div class="modal-actions">
+      <button id="cancelPwBtn" class="ghost">Cancel</button>
+      <button id="savePwBtn" class="primary">Reset</button>
+    </div>
+  </div>
+</div>
+
+<!-- BD Advanced Settle Modal -->
+<div id="bdSettleModal" class="modal hidden">
+  <div class="modal-content">
+    <h3>BD Settle · Slip #<span id="bdSlipId"></span></h3>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <label style="font-size:12px;color:var(--muted)">Outcome
+        <select id="bdOutcome">
+          <option value="WIN">WIN (full odds)</option>
+          <option value="LOSE">LOSE (full)</option>
+          <option value="DRAW">DRAW (push)</option>
+          <option value="WIN_PCT">WIN_PCT (profit %)</option>
+          <option value="LOSE_PCT">LOSE_PCT (lose %)</option>
+        </select>
+      </label>
+      <label style="font-size:12px;color:var(--muted)">Percent (%)
+        <input id="bdPct" type="number" step="0.1" placeholder="e.g. 30">
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button id="cancelBdSettleBtn" class="ghost">Cancel</button>
+      <button id="applyBdSettleBtn" class="primary">Settle</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
+
+let currentBoard = 'MIX';
+let boardData = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
+let editingRowId = null;
+let editingUserId = null;
+let currentBdSlipId = null;
+
+function toast(msg, kind = 'info') {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'toast ' + kind;
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    credentials: 'include',
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 401) {
+    const e = new Error('UNAUTH'); e.status = 401; throw e;
+  }
+  if (!res.ok) {
+    let msg = 'Error';
+    try { const j = await res.json(); msg = j.detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+/* ============ AUTH ============ */
+async function checkAuth() {
+  try {
+    const r = await api('/api/admin/session');
+    if (r.authenticated) {
+      $('loginScreen').classList.add('hidden');
+      $('adminApp').classList.remove('hidden');
+      initAdmin();
+    } else {
+      $('loginScreen').classList.remove('hidden');
+      $('adminApp').classList.add('hidden');
+    }
+  } catch { /* ignore */ }
+}
+
+async function doAdminLogin() {
+  const pin = $('adminPin').value;
+  if (!pin) { $('loginErr').textContent = 'PIN ထည့်ပါ'; return; }
+  try {
+    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) });
+    $('adminPin').value = '';
+    $('loginErr').textContent = '';
+    await checkAuth();
+  } catch (e) {
+    $('loginErr').textContent = e.message || 'Login မအောင်မြင်ပါ';
+  }
+}
+
+async function doAdminLogout() {
+  await api('/api/admin/logout', { method: 'POST' });
+  location.reload();
+}
+
+/* ============ USERS ============ */
+async function loadUsers() {
+  try {
+    const users = await api('/api/users');
+    $('usersList').innerHTML = users.length ? users.map(u => `
+      <div class="user-card">
+        <div class="user-info">
+          <div class="name">#${u.id} · ${u.username}</div>
+          <div class="bal">${fmt(u.balance)} Ks</div>
+          ${u.note ? `<div class="note">${u.note}</div>` : ''}
+        </div>
+        <div class="card-actions">
+          <button class="primary sm" onclick="openBalanceModal(${u.id},'${escapeJs(u.username)}')">💰 Balance</button>
+          <button class="ghost sm" onclick="openPwModal(${u.id},'${escapeJs(u.username)}')">🔑 PW</button>
+          <button class="danger sm" onclick="deleteUser(${u.id})">🗑</button>
+        </div>
+      </div>`).join('') : '<div class="empty">User မရှိသေးပါ</div>';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function escapeJs(s) {
+  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function openNewUserModal() {
+  editingUserId = null;
+  $('userModalTitle').textContent = 'New User';
+  $('uUsername').value = ''; $('uUsername').disabled = false;
+  $('uPassword').value = '';
+  $('uBalance').value = '0';
+  $('uNote').value = '';
+  $('userModal').classList.remove('hidden');
+}
+
+async function saveNewUser() {
+  const u = $('uUsername').value.trim();
+  const p = $('uPassword').value;
+  const b = parseFloat($('uBalance').value || 0);
+  const n = $('uNote').value.trim();
+  if (!u) { toast('Username ထည့်ပါ', 'error'); return; }
+  if (p.length < 4) { toast('Password ≥ 4 chars', 'error'); return; }
+  try {
+    await api('/api/users', { method: 'POST', body: JSON.stringify({ username: u, password: p, balance: b, note: n }) });
+    $('userModal').classList.add('hidden');
+    toast('User ဖန်တီးပြီးပါပြီ', 'success');
+    loadUsers();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteUser(id) {
+  if (!confirm('ဤ user ကို ဖျက်မှာ သေချာပါသလား?')) return;
+  try {
+    await api(`/api/users/${id}`, { method: 'DELETE' });
+    toast('ဖျက်ပြီးပါပြီ', 'success');
+    loadUsers();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function openBalanceModal(id, name) {
+  editingUserId = id;
+  $('balUserName').textContent = name;
+  $('balDelta').value = ''; $('balDetail').value = ''; $('balSet').value = '';
+  $('balanceModal').classList.remove('hidden');
+}
+
+async function doAdjustBalance() {
+  const delta = parseFloat($('balDelta').value || 0);
+  const detail = $('balDetail').value.trim() || 'Admin adjust';
+  if (!delta) { toast('Delta ထည့်ပါ', 'error'); return; }
+  try {
+    await api(`/api/users/${editingUserId}/balance`, {
+      method: 'POST',
+      body: JSON.stringify({ delta, detail }),
+    });
+    $('balanceModal').classList.add('hidden');
+    toast('Balance ပြင်ပြီးပါပြီ', 'success');
+    loadUsers();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function doSetBalance() {
+  const bal = parseFloat($('balSet').value || 0);
+  try {
+    await api(`/api/users/${editingUserId}/set-balance`, {
+      method: 'POST',
+      body: JSON.stringify({ balance: bal }),
+    });
+    $('balanceModal').classList.add('hidden');
+    toast('Balance set ပြီးပါပြီ', 'success');
+    loadUsers();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function openPwModal(id, name) {
+  editingUserId = id;
+  $('pwUserName').textContent = name;
+  $('pwNew').value = '';
+  $('pwModal').classList.remove('hidden');
+}
+
+async function doResetPw() {
+  const pw = $('pwNew').value;
+  if (pw.length < 4) { toast('Password ≥ 4 chars', 'error'); return; }
+  try {
+    await api(`/api/users/${editingUserId}/password`, {
+      method: 'POST', body: JSON.stringify({ password: pw }),
+    });
+    $('pwModal').classList.add('hidden');
+    toast('Password ပြန်ထည့်ပြီးပါပြီ', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ BOARD ============ */
+async function loadBoard(type) {
+  try {
+    const data = await api(`/api/boards/${type}`);
+    boardData[type] = data;
+    if (type === currentBoard) renderBoard();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function renderBoard() {
+  const bt = currentBoard;
+  const meta = boardData[bt].meta;
+  const rows = boardData[bt].rows || [];
+  if (meta) {
+    $('boardMeta').innerHTML = `
+      <div class="board-meta">
+        <div class="date">${meta.board_date} ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
+        <div class="rules">${meta.rules_text || ''}</div>
+      </div>`;
+  } else {
+    $('boardMeta').innerHTML = '';
+  }
+
+  if (!rows.length) {
+    $('boardRows').innerHTML = `<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>`;
+    return;
+  }
+
+  $('boardRows').innerHTML = rows.map(r => {
+    const fin = Number(r.is_finished) === 1;
+    const lock = Number(r.slot_locked) === 1;
+    const score = fin && r.home_score !== null ? `${r.home_score}-${r.away_score}` : '';
+    return `
+      <div class="board-row">
+        <div class="board-row-head">
+          <span class="time">${r.time_text || ''}</span>
+          <span class="teams">${r.home} vs ${r.away}</span>
+          ${fin ? `<span style="color:var(--green);font-weight:700">${score}</span>` : ''}
+          ${lock ? '<span>🔒</span>' : ''}
+        </div>
+        <div class="board-row-lines">
+          <span class="hdp">HDP ${r.hdp_text}</span>
+          <span class="ou">OU ${r.ou_text}</span>
+          <span>Odds: ${r.home_odds}/${r.away_odds}/${r.over_odds}/${r.under_odds}</span>
+          <span>ID#${r.id}</span>
+        </div>
+        <div class="board-row-actions">
+          <button class="ghost sm" onclick="openRowModal(${r.id})">✏️ Edit</button>
+          <button class="danger sm" onclick="deleteRow(${r.id})">🗑</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openRowModal(rowId) {
+  const row = (boardData[currentBoard].rows || []).find(r => r.id === rowId);
+  if (!row) return;
+  editingRowId = rowId;
+  $('editRowId').textContent = rowId;
+  $('eTime').value = row.time_text || '';
+  $('eHome').value = row.home || '';
+  $('eAway').value = row.away || '';
+  $('eHdp').value = row.hdp_text || '-';
+  $('eAhdp').value = row.away_hdp_text || '-';
+  $('eOu').value = row.ou_text || '-';
+  $('eHs').value = row.home_score ?? '';
+  $('eAs').value = row.away_score ?? '';
+  $('eHo').value = row.home_odds ?? 1.95;
+  $('eAo').value = row.away_odds ?? 1.95;
+  $('eOo').value = row.over_odds ?? 1.95;
+  $('eUo').value = row.under_odds ?? 1.95;
+  $('eFin').value = Number(row.is_finished) === 1 ? '1' : '0';
+  $('eLock').value = Number(row.slot_locked) === 1 ? '1' : '0';
+  $('rowModal').classList.remove('hidden');
+}
+
+async function saveRowEdit() {
+  const payload = {};
+  const setIf = (id, key, isNum = false) => {
+    const v = $(id).value;
+    if (v !== '' && v !== null && v !== undefined) {
+      payload[key] = isNum ? Number(v) : v;
+    }
+  };
+  setIf('eTime', 'time_text');
+  setIf('eHome', 'home');
+  setIf('eAway', 'away');
+  setIf('eHdp', 'hdp_text');
+  setIf('eAhdp', 'away_hdp_text');
+  setIf('eOu', 'ou_text');
+  setIf('eHo', 'home_odds', true);
+  setIf('eAo', 'away_odds', true);
+  setIf('eOo', 'over_odds', true);
+  setIf('eUo', 'under_odds', true);
+  setIf('eFin', 'is_finished', true);
+  setIf('eLock', 'slot_locked', true);
+  if ($('eHs').value !== '') payload.home_score = Number($('eHs').value);
+  if ($('eAs').value !== '') payload.away_score = Number($('eAs').value);
+
+  try {
+    await api(`/api/admin/boards/rows/${editingRowId}`, {
+      method: 'PATCH', body: JSON.stringify(payload),
+    });
+    $('rowModal').classList.add('hidden');
+    toast('Row ပြင်ပြီးပါပြီ', 'success');
+    await loadBoard(currentBoard);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteRow(rowId) {
+  if (!confirm(`Row #${rowId} ကို ဖျက်မှာ သေချာပါသလား?`)) return;
+  try {
+    await api(`/api/admin/boards/rows/${rowId}`, { method: 'DELETE' });
+    toast('ဖျက်ပြီးပါပြီ', 'success');
+    await loadBoard(currentBoard);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function bulkAppend() {
+  const txt = $('bulkText').value.trim();
+  if (!txt) { toast('Bulk text ထည့်ပါ', 'error'); return; }
+  const t = $('bulkTime').value.trim() || '22:00';
+  try {
+    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, {
+      method: 'POST',
+      body: JSON.stringify({ time_text: t, bulk_text: txt }),
+    });
+    $('bulkText').value = '';
+    toast(`${res.added} ပွဲစဉ် ထည့်ပြီးပါပြီ`, 'success');
+    await loadBoard(currentBoard);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function publishBoard() {
+  try {
+    const res = await api(`/api/admin/boards/${currentBoard}/publish`, {
+      method: 'POST', body: JSON.stringify({}),
+    });
+    toast('Publish လုပ်ပြီးပါပြီ', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function syncScores() {
+  const btn = $('syncScoresBtn');
+  btn.disabled = true; btn.textContent = '⏳ Syncing...';
+  try {
+    const res = await api('/api/admin/sync-scores', { method: 'POST' });
+    toast(`Sync: ${res.updated} updated, ${res.settled} settled`, 'success');
+    await loadBoard(currentBoard);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; btn.textContent = '🔄 Sync Scores'; }
+}
+
+async function autoSettleAll(btnId) {
+  const btn = $(btnId);
+  btn.disabled = true;
+  try {
+    const res = await api('/api/admin/auto-settle', { method: 'POST' });
+    toast(`Auto settle: ${res.settled} slips`, 'success');
+    if (currentTabIs('settle')) loadPendingSlips();
+    await loadBoard(currentBoard);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
+/* ============ SETTLE ============ */
+async function loadPendingSlips() {
+  try {
+    const all = await api('/api/slips');
+    const pending = all.filter(s => (s.status || '').toUpperCase() === 'PENDING');
+    if (!pending.length) {
+      $('pendingSlips').innerHTML = '<div class="empty">Pending slip မရှိပါ</div>';
+      return;
+    }
+    $('pendingSlips').innerHTML = pending.map(s => {
+      const legsHTML = (s.legs || []).map(l => `
+        <div class="leg-mini">
+          <span>${l.label || ''}</span>
+          <span style="color:var(--gold)">${l.outcome || 'PENDING'} ${l.pct ? '(' + l.pct + '%)' : ''}</span>
+        </div>`).join('');
+      const bdAdv = s.slip_type === 'BD'
+        ? `<button class="ghost sm" onclick="openBdSettleModal(${s.id})">Advanced</button>` : '';
+      return `
+        <div class="slip">
+          <div class="slip-head">
+            <span>#${s.id} · ${s.username || 'user'} · ${s.slip_type}</span>
+            <span style="color:var(--gold)">PENDING</span>
+          </div>
+          <div class="slip-meta">
+            <span>Stake ${fmt(s.stake)}</span>
+            <span>${s.created_at || ''}</span>
+          </div>
+          ${legsHTML}
+          <div class="settle-actions">
+            <button class="win-btn sm" onclick="forceSettle(${s.id},'WIN')">WIN</button>
+            <button class="lose-btn sm" onclick="forceSettle(${s.id},'LOSE')">LOSE</button>
+            <button class="ghost sm" onclick="forceSettle(${s.id},'DRAW')">DRAW</button>
+            ${bdAdv}
+          </div>
+        </div>`;
+    }).join('');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function forceSettle(slipId, status) {
+  if (!confirm(`Slip #${slipId} → ${status}?`)) return;
+  try {
+    const res = await api(`/api/slips/${slipId}/settle`, {
+      method: 'POST', body: JSON.stringify({ status }),
+    });
+    toast(`Settled: ${res.status}`, 'success');
+    loadPendingSlips();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function openBdSettleModal(slipId) {
+  currentBdSlipId = slipId;
+  $('bdSlipId').textContent = slipId;
+  $('bdOutcome').value = 'WIN';
+  $('bdPct').value = '';
+  $('bdSettleModal').classList.remove('hidden');
+}
+
+async function applyBdSettle() {
+  const outcome = $('bdOutcome').value;
+  const pct = parseFloat($('bdPct').value || 0);
+  const all = await api('/api/slips');
+  const slip = all.find(s => s.id === currentBdSlipId);
+  if (!slip) { toast('Slip မတွေ့ပါ', 'error'); return; }
+
+  const legs = slip.legs || [];
+  if (legs.length) {
+    legs[0].outcome = outcome === 'WIN_PCT' ? 'PLUS_PCT'
+      : outcome === 'LOSE_PCT' ? 'MINUS_PCT' : outcome;
+    if (pct > 0) legs[0].pct = pct;
+  }
+  const apiStatus = outcome === 'WIN_PCT' ? 'WIN'
+    : outcome === 'LOSE_PCT' ? 'LOSE' : outcome;
+
+  try {
+    const res = await api(`/api/slips/${currentBdSlipId}/settle`, {
+      method: 'POST',
+      body: JSON.stringify({ status: apiStatus, legs }),
+    });
+    $('bdSettleModal').classList.add('hidden');
+    toast(`Settled: ${res.status}`, 'success');
+    loadPendingSlips();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ SUMMARY ============ */
+async function loadSummary() {
+  try {
+    const data = await api('/api/admin/summary');
+    const daily = data.daily || [];
+    const weekly = data.weekly || [];
+
+    const renderCard = (d, title) => `
+      <div class="summary-card">
+        <h4>${title}</h4>
+        <div class="summary-grid">
+          <div class="lbl">Slips</div><div class="val">${d.slip_count}</div>
+          <div class="lbl">MIX · BD</div><div class="val">${d.mix_count} · ${d.bd_count}</div>
+          <div class="lbl">Plus</div><div class="val plus">+${fmt(d.total_plus)}</div>
+          <div class="lbl">Minus</div><div class="val minus">-${fmt(d.total_minus)}</div>
+          <div class="lbl">Cashback</div><div class="val gold">${fmt(d.total_cashback)}</div>
+          <div class="lbl">User Net</div><div class="val ${d.net_user >= 0 ? 'plus' : 'minus'}">${d.net_user >= 0 ? '+' : ''}${fmt(d.net_user)}</div>
+          <div class="lbl">Admin Net</div><div class="val ${d.net_admin >= 0 ? 'plus' : 'minus'}">${d.net_admin >= 0 ? '+' : ''}${fmt(d.net_admin)}</div>
+        </div>
+      </div>`;
+
+    $('summaryDaily').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📅 Daily</h3>' +
+      (daily.length ? daily.map(d => renderCard(d, d.date)).join('') : '<div class="empty">မရှိသေးပါ</div>');
+    $('summaryWeekly').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📆 Weekly</h3>' +
+      (weekly.length ? weekly.map(d => renderCard(d, d.week_label || d.week)).join('') : '<div class="empty">မရှိသေးပါ</div>');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ STATEMENTS ============ */
+async function loadAdminStatements() {
+  try {
+    const data = await api('/api/admin/statements');
+    const dates = data.dates || [];
+    if (!dates.length) {
+      $('adminStatements').innerHTML = '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>';
+      return;
+    }
+    $('adminStatements').innerHTML = dates.map(d => {
+      const usersHTML = Object.entries(d.users || {}).map(([uname, u]) => `
+        <div class="u-row">
+          <span>${uname} (${u.count})</span>
+          <span>
+            <span style="color:var(--green)">+${fmt(u.plus)}</span> /
+            <span style="color:var(--red)">-${fmt(u.minus)}</span>
+          </span>
+        </div>`).join('');
+      return `
+        <div class="stmt-date">
+          <div class="stmt-date-head">
+            <span>${d.date}</span>
+            <span>
+              <span style="color:var(--green)">+${fmt(d.plus_total)}</span> /
+              <span style="color:var(--red)">-${fmt(d.minus_total)}</span>
+            </span>
+          </div>
+          <div class="card-meta">
+            <span>MIX: ${d.mix_count} (${fmt(d.mix_plus)} / ${fmt(d.mix_minus)})</span>
+            <span>BD: ${d.bd_count} (${fmt(d.bd_plus)} / ${fmt(d.bd_minus)})</span>
+          </div>
+          <div class="stmt-users">${usersHTML}</div>
+        </div>`;
+    }).join('');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ IMPORT ============ */
+async function importPreview() {
+  const bt = $('importBoard').value;
+  const dt = $('importDate').value || null;
+  const lg = $('importLeague').value.trim() || null;
+  $('importResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
+  try {
+    const res = await api('/api/admin/import-preview', {
+      method: 'POST',
+      body: JSON.stringify({ board_type: bt, date: dt, league_id: lg }),
+    });
+    if (!res.fixtures.length) {
+      $('importResults').innerHTML = '<div class="empty">ပွဲစဉ် မတွေ့ပါ</div>';
+      return;
+    }
+    $('importResults').innerHTML = `
+      <div class="card-meta" style="margin:10px 0">
+        <span>${res.count} ပွဲစဉ် တွေ့ရှိ</span>
+        <button id="importAllBtn" class="primary sm">အားလုံး Import</button>
+        <button id="importSelectedBtn" class="ghost sm">ရွေးထားသော Import</button>
+      </div>
+      ${res.fixtures.map((f, i) => `
+        <div class="import-fixture">
+          <input type="checkbox" class="import-chk" data-idx="${i}" ${f.already_imported ? 'disabled' : ''} ${f.already_imported ? '' : 'checked'}>
+          <div class="fx-info">
+            <div>${f.home_local} vs ${f.away_local}</div>
+            <small>${f.time} ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
+            <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
+          </div>
+        </div>`).join('')}`;
+
+    $('importAllBtn').onclick = () => {
+      const all = res.fixtures.filter(f => !f.already_imported);
+      doImportSelected(all);
+    };
+    $('importSelectedBtn').onclick = () => {
+      const chks = document.querySelectorAll('.import-chk:checked');
+      const chosen = Array.from(chks).map(c => res.fixtures[Number(c.dataset.idx)]);
+      doImportSelected(chosen);
+    };
+  } catch (e) {
+    $('importResults').innerHTML = `<div class="empty" style="color:var(--red)">${e.message}</div>`;
+  }
+}
+
+async function doImportSelected(fixtures) {
+  if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
+  const bt = $('importBoard').value;
+  try {
+    const res = await api('/api/admin/import-selected', {
+      method: 'POST',
+      body: JSON.stringify({ board_type: bt, fixtures, only_missing: true }),
+    });
+    toast(`Import: ${res.added} added, ${res.skipped} skipped`, 'success');
+    $('importResults').innerHTML = '';
+    await loadBoard(bt);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ ALIASES ============ */
+async function loadAliases() {
+  try {
+    const rows = await api('/api/admin/aliases');
+    $('aliasesList').innerHTML = rows.length ? rows.map(r => `
+      <div class="alias-row">
+        <div>
+          <div class="local">${r.local_name}</div>
+          <div class="api">← ${r.api_name}</div>
+        </div>
+        <button class="danger sm" onclick="deleteAlias(${r.id})">🗑</button>
+      </div>`).join('') : '<div class="empty">Alias မရှိသေးပါ</div>';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function addAlias() {
+  const apiN = $('aliasApi').value.trim();
+  const localN = $('aliasLocal').value.trim();
+  if (!apiN || !localN) { toast('နှစ်ခုလုံး ဖြည့်ပါ', 'error'); return; }
+  try {
+    await api('/api/admin/aliases', {
+      method: 'POST',
+      body: JSON.stringify({ api_name: apiN, local_name: localN }),
+    });
+    $('aliasApi').value = ''; $('aliasLocal').value = '';
+    toast('Alias ထည့်ပြီးပါပြီ', 'success');
+    loadAliases();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function deleteAlias(id) {
+  if (!confirm('ဖျက်မှာ သေချာပါသလား?')) return;
+  try {
+    await api(`/api/admin/aliases/${id}`, { method: 'DELETE' });
+    toast('ဖျက်ပြီးပါပြီ', 'success');
+    loadAliases();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ SETTINGS ============ */
+async function loadSettings() {
+  try {
+    const s = await api('/api/admin/settings');
+    $('apiUrl').value = s.football_api_url || '';
+    $('apiKey').value = s.football_api_key || '';
+    const ps = await api('/api/admin/push-stats');
+    $('pushStats').textContent = `Push subscriptions: ${ps.subscriptions} · WebPush: ${ps.webpush_available ? '✅' : '❌'}`;
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function saveApiConfig() {
+  try {
+    await api('/api/admin/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        football_api_url: $('apiUrl').value.trim(),
+        football_api_key: $('apiKey').value.trim(),
+      }),
+    });
+    toast('API config သိမ်းပြီးပါပြီ', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function sendNotify() {
+  const t = $('notifTitle').value.trim() || 'ရွှေအိုး';
+  const m = $('notifMsg').value.trim();
+  if (!m) { toast('Message ထည့်ပါ', 'error'); return; }
+  try {
+    await api('/api/admin/notify', {
+      method: 'POST', body: JSON.stringify({ title: t, message: m }),
+    });
+    $('notifMsg').value = '';
+    toast('Notification ပို့ပြီးပါပြီ', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function testPush() {
+  try {
+    await api('/api/admin/test-push', { method: 'POST' });
+    toast('Test push ပို့ပြီးပါပြီ', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function runCleanup() {
+  if (!confirm('7 ရက်ကျော် records များ ဖျက်မှာ သေချာပါသလား?')) return;
+  try {
+    const r = await api('/api/admin/cleanup-now', { method: 'POST' });
+    const c = r.cleanup || {};
+    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.ledger_deleted || 0} ledger`, 'success');
+    loadSettings();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ============ TABS ============ */
+let currentTab = 'users';
+function currentTabIs(t) { return currentTab === t; }
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
+  if (tab === 'users') loadUsers();
+  else if (tab === 'board') { loadBoard(currentBoard); }
+  else if (tab === 'settle') loadPendingSlips();
+  else if (tab === 'summary') loadSummary();
+  else if (tab === 'statements') loadAdminStatements();
+  else if (tab === 'aliases') loadAliases();
+  else if (tab === 'settings') loadSettings();
+}
+
+/* ============ SSE ============ */
+let sse = null;
+function connectSSE() {
+  if (sse) return;
+  sse = new EventSource('/api/events');
+  sse.addEventListener('board_updated', () => {
+    if (currentTab === 'board') loadBoard(currentBoard);
+  });
+  sse.addEventListener('slip_placed', () => {
+    if (currentTab === 'settle') loadPendingSlips();
+  });
+  sse.addEventListener('slip_settled', () => {
+    if (currentTab === 'settle') loadPendingSlips();
+    if (currentTab === 'summary') loadSummary();
+  });
+  sse.onerror = () => { sse.close(); sse = null; setTimeout(connectSSE, 5000); };
+}
+
+async function initAdmin() {
+  await loadUsers();
+  await loadBoard('MIX');
+  await loadBoard('BD');
+  connectSSE();
+}
+
+/* ============ INIT ============ */
+document.addEventListener('DOMContentLoaded', () => {
+  $('adminLoginBtn').onclick = doAdminLogin;
+  $('adminPin').onkeydown = e => { if (e.key === 'Enter') doAdminLogin(); };
+  $('logoutBtn').onclick = doAdminLogout;
+
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+
+  // Users
+  $('newUserBtn').onclick = openNewUserModal;
+  $('saveUserBtn').onclick = saveNewUser;
+  $('cancelUserBtn').onclick = () => $('userModal').classList.add('hidden');
+  $('balAdjustBtn').onclick = doAdjustBalance;
+  $('balSetBtn').onclick = doSetBalance;
+  $('cancelBalBtn').onclick = () => $('balanceModal').classList.add('hidden');
+  $('savePwBtn').onclick = doResetPw;
+  $('cancelPwBtn').onclick = () => $('pwModal').classList.add('hidden');
+
+  // Board
+  $('boardSelector').onchange = e => { currentBoard = e.target.value; renderBoard(); };
+  $('saveRowBtn').onclick = saveRowEdit;
+  $('cancelRowBtn').onclick = () => $('rowModal').classList.add('hidden');
+  $('bulkBtn').onclick = bulkAppend;
+  $('publishBtn').onclick = publishBoard;
+  $('syncScoresBtn').onclick = syncScores;
+  $('autoSettleBtn').onclick = () => autoSettleAll('autoSettleBtn');
+
+  // Settle
+  $('refreshPendingBtn').onclick = loadPendingSlips;
+  $('autoSettle2Btn').onclick = () => autoSettleAll('autoSettle2Btn');
+  $('applyBdSettleBtn').onclick = applyBdSettle;
+  $('cancelBdSettleBtn').onclick = () => $('bdSettleModal').classList.add('hidden');
+
+  // Summary/Statements
+  $('refreshSummaryBtn').onclick = loadSummary;
+  $('refreshStmtBtn').onclick = loadAdminStatements;
+
+  // Import
+  $('importPreviewBtn').onclick = importPreview;
+
+  // Aliases
+  $('aliasAddBtn').onclick = addAlias;
+
+  // Settings
+  $('saveApiBtn').onclick = saveApiConfig;
+  $('notifSendBtn').onclick = sendNotify;
+  $('testPushBtn').onclick = testPush;
+  $('cleanupBtn').onclick = runCleanup;
+
+  checkAuth();
+});
+</script>
+</body>
+</html>
