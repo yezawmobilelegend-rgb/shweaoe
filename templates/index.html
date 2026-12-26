@@ -230,6 +230,12 @@ main { padding:12px; }
   padding:6px 10px; background:var(--card2); color:var(--muted);
   border:1px solid var(--border); border-radius:6px;
 }
+
+.match-card.compact .match-body { display: none; }
+.match-summary { cursor: pointer; user-select: none; }
+.match-chevron { font-size: 12px; color: var(--muted); margin-left: auto; }
+.line-tag { color: var(--accent); font-weight: 700; margin: 0 3px; }
+
 </style>
 </head>
 <body>
@@ -373,62 +379,80 @@ async function loadBoard(type) {
   } catch (e) { console.error(e); }
 }
 
-function mixRowHTML(r) {
-  const finished = Number(r.is_finished) === 1;
-  const score = finished && r.home_score !== null ? `${r.home_score}-${r.away_score}` : null;
-  const isHdpEmpty = !r.hdp_text || r.hdp_text === '-';
-  const isOuEmpty = !r.ou_text || r.ou_text === '-';
-  const id = String(r.id);
-  const sel = (m, p) => cart.some(l => l.row_id === id && l.market === m && l.pick === p);
-  let badges = '';
-  if (finished) badges += `<span class="badge done">ပြီး ${score}</span>`;
-  if (r.settled_count > 0 && r.settled_plus > 0)
-    badges += `<span class="badge plus">+${fmt(r.settled_plus)}</span>`;
-  if (r.settled_count > 0 && r.settled_minus > 0)
-    badges += `<span class="badge minus">-${fmt(r.settled_minus)}</span>`;
+const expandedRows = new Set();
 
+function toggleMatchCard(rowId) {
+  const key = String(rowId);
+  if (expandedRows.has(key)) expandedRows.delete(key);
+  else expandedRows.add(key);
+  const card = document.getElementById('card-' + key);
+  if (card) card.classList.toggle('compact', !expandedRows.has(key));
+}
+
+function fmtLine(v) {
+  return (v && String(v).trim() !== '' && String(v).trim() !== '-') ? String(v).trim() : '';
+}
+
+function mixRowHTML(r) {
+  const id = String(r.id);
+  const homeLine = fmtLine(r.hdp_text);
+  const awayLine = fmtLine(r.away_hdp_text);
+  const ouLine = fmtLine(r.ou_text);
+  const isHomeEmpty = !homeLine;
+  const isAwayEmpty = !awayLine;
+  const isOuEmpty = !ouLine;
+  const cur = mixMap[id];
+  const sel = (m, p) => cur && cur.market === m && cur.pick === p;
+  const isCompact = !expandedRows.has(id);
+  const homeLabel = `${esc(r.home)}${homeLine ? ' <span class="line-tag">' + esc(homeLine) + '</span>' : ''}`;
+  const awayLabel = `${esc(r.away)}${awayLine ? ' <span class="line-tag">' + esc(awayLine) + '</span>' : ''}`;
+  const ouSuffix = ouLine ? ` <span class="muted">/ ${esc(ouLine)}</span>` : '';
+  const badge = cur ? `<span class="badge ok" style="margin-left:6px">${esc(cur.pick)}</span>` : '';
   return `
-  <div class="row ${finished ? 'finished' : ''}" data-row="${r.id}">
-    <div class="row-head">
-      <div class="time">${r.time_text || ''}</div>
-      <div class="teams">
-        <span class="home">${r.home}</span><span class="vs">vs</span><span class="away">${r.away}</span>
+    <div id="card-${id}" class="match-card${isCompact ? ' compact' : ''}">
+      <div class="match-head match-summary" onclick="toggleMatchCard('${id}')">
+        <span class="match-time">${esc(r.time_text)}</span>
+        <span class="match-teams">${homeLabel} vs ${awayLabel}${ouSuffix}</span>
+        ${badge}
+        <span class="match-chevron">${isCompact ? '▾' : '▴'}</span>
       </div>
-      <div class="badges">${badges}</div>
-    </div>
-    <div class="row-body">
-      <div>
-        <div class="line-label">${r.hdp_text !== '-' ? r.hdp_text : ''}</div>
-        <div class="btn-group">
-          <button class="leg-btn ${sel('HDP','HOME') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="HDP" data-pick="HOME"
-            data-label="${r.home} ${r.hdp_text !== '-' ? r.hdp_text : ''}"
-            data-odds="2" ${finished || isHdpEmpty ? 'disabled' : ''}>
-            အိမ်${r.hdp_text !== '-' ? ' '+r.hdp_text : ''}
-          </button>
-          <button class="leg-btn ${sel('HDP','AWAY') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="HDP" data-pick="AWAY"
-            data-label="${r.away} ${r.hdp_text !== '-' ? r.hdp_text : ''}"
-            data-odds="2" ${finished || isHdpEmpty ? 'disabled' : ''}>
-            ဧည့်${r.hdp_text !== '-' ? ' '+r.hdp_text : ''}
-          </button>
+      <div class="match-body">
+        <div class="market-block">
+          <div class="market-head"><span>ဘော်ဒီ / HDP</span></div>
+          <div class="btn-grid">
+            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${isHomeEmpty?'disabled':''}"
+              data-row="${r.id}" data-market="HDP" data-pick="HOME"
+              data-label="${esc(r.home)}${homeLine?' '+esc(homeLine):''}"
+              ${isHomeEmpty?'disabled':''}>
+              အိမ်${homeLine?' '+esc(homeLine):''}
+            </button>
+            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${isAwayEmpty?'disabled':''}"
+              data-row="${r.id}" data-market="HDP" data-pick="AWAY"
+              data-label="${esc(r.away)}${awayLine?' '+esc(awayLine):''}"
+              ${isAwayEmpty?'disabled':''}>
+              ဧည့်${awayLine?' '+esc(awayLine):''}
+            </button>
+          </div>
+        </div>
+        <div class="market-block">
+          <div class="market-head"><span>ဂိုးပေါင်း / O-U</span></div>
+          <div class="btn-grid">
+            <button class="leg-btn ${sel('OU','OVER')?'selected':''} ${isOuEmpty?'disabled':''}"
+              data-row="${r.id}" data-market="OU" data-pick="OVER"
+              data-label="Over${ouLine?' '+esc(ouLine):''}"
+              ${isOuEmpty?'disabled':''}>
+              Over${ouLine?' '+esc(ouLine):''}
+            </button>
+            <button class="leg-btn ${sel('OU','UNDER')?'selected':''} ${isOuEmpty?'disabled':''}"
+              data-row="${r.id}" data-market="OU" data-pick="UNDER"
+              data-label="Under${ouLine?' '+esc(ouLine):''}"
+              ${isOuEmpty?'disabled':''}>
+              Under${ouLine?' '+esc(ouLine):''}
+            </button>
+          </div>
         </div>
       </div>
-      <div>
-        <div class="line-label">${r.ou_text !== '-' ? r.ou_text : ''}</div>
-        <div class="btn-group">
-          <button class="leg-btn ${sel('OU','OVER') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="OU" data-pick="OVER"
-            data-label="Over ${r.ou_text !== '-' ? r.ou_text : ''}"
-            data-odds="2" ${finished || isOuEmpty ? 'disabled' : ''}>Over</button>
-          <button class="leg-btn ${sel('OU','UNDER') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="OU" data-pick="UNDER"
-            data-label="Under ${r.ou_text !== '-' ? r.ou_text : ''}"
-            data-odds="2" ${finished || isOuEmpty ? 'disabled' : ''}>Under</button>
-        </div>
-      </div>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 function renderMix() {
@@ -476,64 +500,64 @@ function makeLeg(ds) {
 }
 
 function bdRowHTML(r) {
-  const finished = Number(r.is_finished) === 1;
-  const locked = Number(r.slot_locked) === 1;
-  const score = finished && r.home_score !== null ? `${r.home_score}-${r.away_score}` : null;
   const id = String(r.id);
-  const isHdpEmpty = !r.hdp_text || r.hdp_text === '-';
-  const isOuEmpty = !r.ou_text || r.ou_text === '-';
-  const disabled = finished || locked;
+  const homeLine = fmtLine(r.hdp_text);
+  const awayLine = fmtLine(r.away_hdp_text);
+  const ouLine = fmtLine(r.ou_text);
+  const isHomeEmpty = !homeLine;
+  const isAwayEmpty = !awayLine;
+  const isOuEmpty = !ouLine;
+  const locked = boardLocked.BD || Number(r.slot_locked) === 1;
   const sel = (m, p) => bdLeg && bdLeg.row_id === id && bdLeg.market === m && bdLeg.pick === p;
-  let badges = '';
-  if (finished) badges += `<span class="badge done">ပြီး ${score}</span>`;
-  if (locked) badges += `<span class="badge lock">🔒</span>`;
-
+  const isCompact = !expandedRows.has(id);
+  const homeLabel = `${esc(r.home)}${homeLine ? ' <span class="line-tag">' + esc(homeLine) + '</span>' : ''}`;
+  const awayLabel = `${esc(r.away)}${awayLine ? ' <span class="line-tag">' + esc(awayLine) + '</span>' : ''}`;
+  const ouSuffix = ouLine ? ` <span class="muted">/ ${esc(ouLine)}</span>` : '';
   return `
-  <div class="row ${finished ? 'finished' : ''} ${locked ? 'locked' : ''}" data-row="${r.id}">
-    <div class="row-head">
-      <div class="time">${r.time_text || ''}</div>
-      <div class="teams">
-        <span class="home">${r.home}</span><span class="vs">vs</span><span class="away">${r.away}</span>
+    <div id="card-${id}" class="match-card${isCompact ? ' compact' : ''}">
+      <div class="match-head match-summary" onclick="toggleMatchCard('${id}')">
+        <span class="match-time">${esc(r.time_text)}</span>
+        <span class="match-teams">${homeLabel} vs ${awayLabel}${ouSuffix}</span>
+        ${locked ? '<span class="badge warn">ကြေးညှိနေသည်</span>' : ''}
+        <span class="match-chevron">${isCompact ? '▾' : '▴'}</span>
       </div>
-      <div class="badges">${badges}</div>
-    </div>
-    <div class="row-body">
-      <div>
-        <div class="line-label">${r.hdp_text !== '-' ? r.hdp_text : ''}</div>
-        <div class="btn-group">
-          <button class="leg-btn ${sel('HDP','HOME') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="HDP" data-pick="HOME"
-            data-label="${r.home} ${r.hdp_text !== '-' ? r.hdp_text : ''}"
-            data-odds="${r.home_odds || 1.95}" ${disabled || isHdpEmpty ? 'disabled' : ''}>
-            အိမ်<small>${r.home_odds}</small>
-          </button>
-          <button class="leg-btn ${sel('HDP','AWAY') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="HDP" data-pick="AWAY"
-            data-label="${r.away} ${r.hdp_text !== '-' ? r.hdp_text : ''}"
-            data-odds="${r.away_odds || 1.95}" ${disabled || isHdpEmpty ? 'disabled' : ''}>
-            ဧည့်<small>${r.away_odds}</small>
-          </button>
+      <div class="match-body">
+        <div class="market-block">
+          <div class="market-head"><span>ဘော်ဒီ / HDP</span></div>
+          <div class="btn-grid">
+            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${(locked||isHomeEmpty)?'disabled':''}"
+              data-row="${r.id}" data-market="HDP" data-pick="HOME"
+              data-label="${esc(r.home)}${homeLine?' '+esc(homeLine):''}"
+              ${(locked||isHomeEmpty)?'disabled':''}>
+              အိမ်${homeLine?' '+esc(homeLine):''}<br><span class="odds">${Number(r.home_odds||1.9).toFixed(2)}</span>
+            </button>
+            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${(locked||isAwayEmpty)?'disabled':''}"
+              data-row="${r.id}" data-market="HDP" data-pick="AWAY"
+              data-label="${esc(r.away)}${awayLine?' '+esc(awayLine):''}"
+              ${(locked||isAwayEmpty)?'disabled':''}>
+              ဧည့်${awayLine?' '+esc(awayLine):''}<br><span class="odds">${Number(r.away_odds||1.9).toFixed(2)}</span>
+            </button>
+          </div>
+        </div>
+        <div class="market-block">
+          <div class="market-head"><span>ဂိုးပေါင်း / O-U</span></div>
+          <div class="btn-grid">
+            <button class="leg-btn ${sel('OU','OVER')?'selected':''} ${(locked||isOuEmpty)?'disabled':''}"
+              data-row="${r.id}" data-market="OU" data-pick="OVER"
+              data-label="Over${ouLine?' '+esc(ouLine):''}"
+              ${(locked||isOuEmpty)?'disabled':''}>
+              Over${ouLine?' '+esc(ouLine):''}<br><span class="odds">${Number(r.over_odds||1.9).toFixed(2)}</span>
+            </button>
+            <button class="leg-btn ${sel('OU','UNDER')?'selected':''} ${(locked||isOuEmpty)?'disabled':''}"
+              data-row="${r.id}" data-market="OU" data-pick="UNDER"
+              data-label="Under${ouLine?' '+esc(ouLine):''}"
+              ${(locked||isOuEmpty)?'disabled':''}>
+              Under${ouLine?' '+esc(ouLine):''}<br><span class="odds">${Number(r.under_odds||1.9).toFixed(2)}</span>
+            </button>
+          </div>
         </div>
       </div>
-      <div>
-        <div class="line-label">${r.ou_text !== '-' ? r.ou_text : ''}</div>
-        <div class="btn-group">
-          <button class="leg-btn ${sel('OU','OVER') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="OU" data-pick="OVER"
-            data-label="Over ${r.ou_text !== '-' ? r.ou_text : ''}"
-            data-odds="${r.over_odds || 1.95}" ${disabled || isOuEmpty ? 'disabled' : ''}>
-            Over<small>${r.over_odds}</small>
-          </button>
-          <button class="leg-btn ${sel('OU','UNDER') ? 'selected' : ''}"
-            data-row="${r.id}" data-market="OU" data-pick="UNDER"
-            data-label="Under ${r.ou_text !== '-' ? r.ou_text : ''}"
-            data-odds="${r.under_odds || 1.95}" ${disabled || isOuEmpty ? 'disabled' : ''}>
-            Under<small>${r.under_odds}</small>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>`;
+    </div>`;
 }
 
 function renderBD() {
