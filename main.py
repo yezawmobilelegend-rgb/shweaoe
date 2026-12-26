@@ -326,22 +326,57 @@ def format_myanmar_date_label(date_str: str) -> str:
     return f"{dt.strftime('%d/%m/%Y')}({MYANMAR_DAYS[dt.weekday()]})"
 
 
+def _extract_line_and_team(text: str) -> tuple:
+    t = " ".join((text or "").strip().split())
+    if not t:
+        return "", "-"
+    # Match trailing or leading handicap like 1+20, -60, 0-50, 2+80
+    m_end = re.match(r"^(.*?)\s*[\(\[]?(\d*[+-]\d+|\d+)[\)\]]?$", t)
+    if m_end and m_end.group(1).strip():
+        return m_end.group(1).strip(), m_end.group(2).strip()
+    m_start = re.match(r"^[\(\[]?(\d*[+-]\d+|\d+)[\)\]]?\s+(.+)$", t)
+    if m_start and m_start.group(2).strip():
+        return m_start.group(2).strip(), m_start.group(1).strip()
+    return t, "-"
+
+
 def parse_match_line(line: str) -> dict:
-    cleaned = " ".join(line.strip().split())
+    cleaned = " ".join((line or "").strip().split())
     parts = re.split(r"\s+(?:vs|v|VS|Vs)\s+", cleaned, maxsplit=1)
     if len(parts) != 2:
-        return {"hdp_text": "-", "home": cleaned, "away": "", "away_hdp_text": "-", "ou_text": "-"}
+        home, hdp_text = _extract_line_and_team(cleaned)
+        return {
+            "hdp_text": hdp_text,
+            "home": home,
+            "away": "",
+            "away_hdp_text": "-",
+            "ou_text": "-",
+            "hdp_side": "HOME" if hdp_text != "-" else "NONE",
+        }
     left, right = parts[0].strip(), parts[1].strip()
     if "/" in right:
-        away, ou_text = [x.strip() for x in right.split("/", 1)]
+        away_raw, ou_raw = [x.strip() for x in right.split("/", 1)]
+        ou_text = re.sub(r"^[\(\[]|[\)\]]$", "", ou_raw).strip() or "-"
     else:
-        away, ou_text = right, "-"
-    m = re.match(r"^(.*?)\s+(\d*[+-]\d+|\d+)$", left)
-    if m:
-        home, hdp_text = m.group(1).strip(), m.group(2).strip()
+        away_raw, ou_text = right, "-"
+    home, hdp_text = _extract_line_and_team(left)
+    away, away_hdp_text = _extract_line_and_team(away_raw)
+    if hdp_text != "-" and away_hdp_text == "-":
+        hdp_side = "HOME"
+    elif away_hdp_text != "-" and hdp_text == "-":
+        hdp_side = "AWAY"
+    elif hdp_text != "-" and away_hdp_text != "-":
+        hdp_side = "BOTH"
     else:
-        home, hdp_text = left, "-"
-    return {"hdp_text": hdp_text, "home": home, "away": away, "away_hdp_text": "-", "ou_text": ou_text or "-"}
+        hdp_side = "NONE"
+    return {
+        "hdp_text": hdp_text,
+        "home": home,
+        "away": away,
+        "away_hdp_text": away_hdp_text,
+        "ou_text": ou_text,
+        "hdp_side": hdp_side,
+    }
 
 
 def record_ledger(conn, user_id: int, entry_type: str, amount: float, detail: str):
@@ -1431,6 +1466,10 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
         if not row:
             raise HTTPException(status_code=404, detail="Row not found")
         fields = payload.model_dump(exclude_none=True)
+        # Normalize empty handicap/OU strings to "-" so unfilled sides show no line
+        for _k in ("hdp_text", "away_hdp_text", "ou_text"):
+            if _k in fields and str(fields[_k]).strip() == "":
+                fields[_k] = "-"
         if fields:
             sets = ", ".join(f"{k} = ?" for k in fields.keys())
             conn.execute(f"UPDATE board_rows SET {sets} WHERE id = ?", list(fields.values()) + [row_id])
