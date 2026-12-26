@@ -887,9 +887,14 @@ def _serve_html(filename: str) -> HTMLResponse:
     return FileResponse(path, media_type="text/html; charset=utf-8")
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def user_portal():
     return _serve_html("index.html")
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    return {"status": "ok"}
 
 
 @app.get("/admin", response_class=HTMLResponse)
