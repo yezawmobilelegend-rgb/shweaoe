@@ -192,10 +192,25 @@ def yz_evaluate_leg(leg: dict, row: dict) -> tuple:
     market = (leg.get("market") or "").upper()
     pick = (leg.get("pick") or "").upper()
 
+    def _pick_line(leg_keys, row_key):
+        for k in leg_keys:
+            v = leg.get(k)
+            if v is not None and str(v).strip() not in ("", "-", "None", "null"):
+                return str(v).strip()
+        rv = row.get(row_key)
+        return str(rv).strip() if rv is not None else ""
+
     if market == "HDP":
-        return yz_evaluate_hdp(pick, hs, as_, row.get("hdp_text") or "")
+        if pick == "AWAY":
+            line_val = _pick_line(("away_hdp_text", "snapshot_away_hdp", "hdp_text", "snapshot_hdp"), "away_hdp_text")
+            if not line_val or line_val == "-":
+                line_val = _pick_line(("hdp_text", "snapshot_hdp"), "hdp_text")
+        else:
+            line_val = _pick_line(("hdp_text", "snapshot_hdp"), "hdp_text")
+        return yz_evaluate_hdp(pick, hs, as_, line_val)
     if market == "OU":
-        return yz_evaluate_ou(pick, hs, as_, row.get("ou_text") or "")
+        line_val = _pick_line(("ou_text", "snapshot_ou"), "ou_text")
+        return yz_evaluate_ou(pick, hs, as_, line_val)
 
     return "PENDING", 0.0
 
