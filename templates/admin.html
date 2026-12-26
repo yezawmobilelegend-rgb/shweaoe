@@ -720,8 +720,7 @@ function renderBoard() {
           ${lock ? '<span>🔒</span>' : ''}
         </div>
         <div class="board-row-lines">
-          <span class="hdp">HDP ${r.hdp_text}</span>
-          <span class="ou">OU ${r.ou_text}</span>
+          <span class="hdp">${r.hdp_text && r.hdp_text !== '-' ? 'Home ' + r.hdp_text : 'Home -'}</span>${r.away_hdp_text && r.away_hdp_text !== '-' ? '<span class="hdp">Away ' + r.away_hdp_text + '</span>' : ''}${r.ou_text && r.ou_text !== '-' ? '<span class="ou">OU ' + r.ou_text + '</span>' : ''}
           <span>Odds: ${r.home_odds}/${r.away_odds}/${r.over_odds}/${r.under_odds}</span>
           <span>ID#${r.id}</span>
         </div>
