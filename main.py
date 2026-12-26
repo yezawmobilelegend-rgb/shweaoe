@@ -5,12 +5,15 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
+import flet as ft
 import httpx
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -333,7 +336,6 @@ def parse_match_line(line: str) -> dict:
         away, ou_text = [x.strip() for x in right.split("/", 1)]
     else:
         away, ou_text = right, "-"
-    # 555 format: [whole][+/-][percent] or plain [whole]
     m = re.match(r"^(.*?)\s+(\d*[+-]\d+|\d+)$", left)
     if m:
         home, hdp_text = m.group(1).strip(), m.group(2).strip()
@@ -391,7 +393,6 @@ def validate_mix_legs(legs: list, rules_text: str = "") -> list:
 # API FIXTURE HELPERS
 # ============================================================
 def normalize_fixture(fx: dict) -> dict:
-    """Handle both API-Sports nested format and flat format."""
     if isinstance(fx.get("fixture"), dict):
         fixture_obj = fx["fixture"]
         teams_obj = fx.get("teams") or {}
@@ -419,7 +420,6 @@ def normalize_fixture(fx: dict) -> dict:
 
 
 def kickoff_to_mm(date_str: str) -> str:
-    """ISO8601 UTC → Myanmar local HH:MM"""
     if not date_str:
         return "TBD"
     try:
@@ -432,7 +432,6 @@ def kickoff_to_mm(date_str: str) -> str:
 
 
 def _translate_team_name(conn, api_name: str) -> str:
-    """API English name → local Burmese name (alias table)."""
     if not api_name:
         return api_name
     row = conn.execute(
@@ -528,7 +527,6 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str) -> 
             sent += 1
         except WebPushException as e:
             code = getattr(getattr(e, "response", None), "status_code", None)
-            print(f"WebPushException status={code}: {str(e)[:200]}")
             if code in (404, 410):
                 dead.append(sub["endpoint"])
         except Exception as e:
@@ -548,7 +546,6 @@ async def broadcast_push(title: str, message: str):
         if not priv:
             return
         sent, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv)
-        print(f"Push sent={sent}, dead={len(dead)}")
         if dead:
             with get_conn() as conn:
                 for ep in dead:
@@ -678,7 +675,6 @@ def init_db():
                         expires_at TEXT NOT NULL
                     )
                 """)
-                # === team_aliases ===
                 conn.execute("""
                     CREATE TABLE IF NOT EXISTS team_aliases (
                         id SERIAL PRIMARY KEY,
@@ -687,7 +683,6 @@ def init_db():
                         created_at TEXT NOT NULL DEFAULT ''
                     )
                 """)
-
                 conn.execute("ALTER TABLE slips ADD COLUMN IF NOT EXISTS settled_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE boards ADD COLUMN IF NOT EXISTS is_locked INTEGER NOT NULL DEFAULT 0")
@@ -754,12 +749,9 @@ def init_db():
                         conn, "SYSTEM", "ရွှေအိုး Board",
                         f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
                     )
-            print("✅ Supabase DB initialized successfully")
-            print(f"✅ YZ Engine loaded (tax_on_profit={YZ_TAX_ON_PROFIT})")
             return
         except Exception as e:
             last_err = e
-            print(f"DB init attempt {attempt+1} failed: {e}")
             time.sleep(2)
     raise RuntimeError(f"Database initialization failed: {last_err}")
 
@@ -767,16 +759,12 @@ def init_db():
 init_db()
 
 
-# ============================================================
-# BACKGROUND CLEANUP
-# ============================================================
 async def periodic_cleanup_loop():
     while True:
         try:
             with get_conn() as conn:
                 res = cleanup_old_records(conn)
                 if res["slips_deleted"] > 0:
-                    print("🧹 Auto cleanup deleted:", res)
                     await broadcast_event("board_updated", {"cleanup": res})
         except Exception as e:
             print("Cleanup loop error:", e)
@@ -1238,7 +1226,7 @@ async def api_set_balance(user_id: int, payload: SetBalanceRequest, _: None = De
 
 
 # ============================================================
-# SLIPS PLACEMENT (uses YZ Engine for potential payout)
+# SLIPS PLACEMENT (YZ Engine)
 # ============================================================
 @app.post("/api/slips")
 async def api_place_slip(payload: PlaceSlipRequest, request: Request):
@@ -1264,7 +1252,6 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
-
         if stake <= 0 or stake > MAX_STAKE:
             raise HTTPException(status_code=400, detail=f"လောင်းကြေး 1 မှ {MAX_STAKE:,} ကျပ်အတွင်း ထည့်ပါ။")
         if stake > float(user["balance"]):
@@ -1272,27 +1259,17 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
 
         if mode == "MIX":
             board = conn.execute("SELECT * FROM boards WHERE board_type = 'MIX'").fetchone()
-            rules_text = board["rules_text"] if board else ""
-            errs = validate_mix_legs(legs_dict, rules_text)
+            errs = validate_mix_legs(legs_dict, board["rules_text"] if board else "")
             if errs:
                 raise HTTPException(status_code=400, detail=" | ".join(errs))
-            # Validate all legs belong to MIX board
             for leg in legs_dict:
-                r = conn.execute(
-                    "SELECT board_type FROM board_rows WHERE id = ?",
-                    (int(leg["row_id"]),),
-                ).fetchone()
+                r = conn.execute("SELECT board_type FROM board_rows WHERE id = ?", (int(leg["row_id"]),)).fetchone()
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
-
-            # YZ Engine potential payout (all legs PENDING → ×2 each)
             payout = yz_calc_mix_payout(stake, legs_dict)
             cashback_amt = round(stake * MIX_CASHBACK_RATE, 2)
-            gross_amt = payout["subtotal"]
-            tax_amt = payout["tax"]
-            net_amt = payout["net"]
+            gross_amt, tax_amt, net_amt = payout["subtotal"], payout["tax"], payout["net"]
             slip_type = "MIX"
-
         elif mode == "SINGLE":
             if len(legs_dict) != 1:
                 raise HTTPException(status_code=400, detail="BD အတွက် ပွဲစဉ် ၁ ခုသာ ရွေးပါ။")
@@ -1304,26 +1281,18 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             if (board and int(board["is_locked"]) == 1) or (row and int(row["slot_locked"]) == 1):
                 raise HTTPException(status_code=423, detail="ကြေး update ဖြစ်နေ၍ ခဏတာ တင်မရသေးပါ။")
             odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
-
-            # YZ Engine potential payout (potential WIN)
             payout = yz_calc_bd_payout(stake, odds, "WIN", 0.0)
             cashback_amt = 0.0
-            gross_amt = payout["gross"]
-            tax_amt = payout["tax"]
-            net_amt = payout["net"]
+            gross_amt, tax_amt, net_amt = payout["gross"], payout["tax"], payout["net"]
             slip_type = "BD"
-
         else:
             raise HTTPException(status_code=400, detail="Invalid mode")
 
-        # Deduct stake
         conn.execute("UPDATE users SET balance = balance - ? WHERE id = ?", (stake, user_id))
         record_ledger(conn, user_id, "BET_DEBIT", -stake, f"{slip_type} stake deducted")
-
-        # MIX cashback immediate
         if slip_type == "MIX" and cashback_amt > 0:
             conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (cashback_amt, user_id))
-            record_ledger(conn, user_id, "MIX_CASHBACK_CREDIT", cashback_amt, f"MIX Slip 5% Cashback (immediate)")
+            record_ledger(conn, user_id, "MIX_CASHBACK_CREDIT", cashback_amt, "MIX Slip 5% Cashback (immediate)")
 
         cur = conn.execute(
             """
@@ -1351,13 +1320,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
 @app.get("/api/slips")
 def api_get_slips(request: Request, user_id: Optional[int] = Query(default=None)):
     current = get_current_user(request)
-    if current:
-        uid = int(current["id"])
-    elif user_id is not None:
-        uid = int(user_id)
-    else:
-        uid = None
-
+    uid = int(current["id"]) if current else (int(user_id) if user_id is not None else None)
     with get_conn() as conn:
         cleanup_old_records(conn)
         if uid is not None:
@@ -1378,7 +1341,7 @@ def api_get_slips(request: Request, user_id: Optional[int] = Query(default=None)
 
 
 # ============================================================
-# SCORE SYNC (fetchall + YZ Engine settle for all matched rows)
+# SCORE SYNC, AUTO-SETTLE, CLEANUP, BOARD MANAGEMENT
 # ============================================================
 @app.post("/api/admin/sync-scores")
 async def api_sync_scores(_: None = Depends(require_admin)):
@@ -1388,50 +1351,29 @@ async def api_sync_scores(_: None = Depends(require_admin)):
     api_key = (cfg.get("football_api_key") or "").strip()
     if not api_url:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
-
     raw_fixtures = await _fetch_api_fixtures(api_url, api_key)
-
-    updated = 0
-    settled_total = 0
+    updated, settled_total = 0, 0
     with get_conn() as conn:
         for raw_fx in raw_fixtures:
             fx = normalize_fixture(raw_fx)
-            ext_id = fx["id"]
-            home_name = fx["home"]
-            away_name = fx["away"]
-            home_score = fx["home_score"]
-            away_score = fx["away_score"]
-            finished = 1 if fx["finished"] else 0
-            if home_score is None or away_score is None:
+            if fx["home_score"] is None or fx["away_score"] is None:
                 continue
-
-            # fetchall — update BOTH MIX and BD rows if same fixture is in both boards
+            finished = 1 if fx["finished"] else 0
             matched_rows = []
-            if ext_id:
-                matched_rows = conn.execute(
-                    "SELECT * FROM board_rows WHERE external_fixture_id = ?", (ext_id,)
-                ).fetchall()
-            if not matched_rows and home_name and away_name:
-                matched_rows = conn.execute(
-                    "SELECT * FROM board_rows WHERE home = ? AND away = ?", (home_name, away_name)
-                ).fetchall()
-
+            if fx["id"]:
+                matched_rows = conn.execute("SELECT * FROM board_rows WHERE external_fixture_id = ?", (fx["id"],)).fetchall()
+            if not matched_rows and fx["home"] and fx["away"]:
+                matched_rows = conn.execute("SELECT * FROM board_rows WHERE home = ? AND away = ?", (fx["home"], fx["away"])).fetchall()
             for r in matched_rows:
                 conn.execute(
                     "UPDATE board_rows SET home_score = ?, away_score = ?, is_finished = ? WHERE id = ?",
-                    (int(home_score), int(away_score), finished, r["id"]),
+                    (int(fx["home_score"]), int(fx["away_score"]), finished, r["id"]),
                 )
                 updated += 1
                 if finished:
-                    # YZ Engine settle — each row settles its own board's slips
                     settled_total += yz_settle_row_slips(conn, int(r["id"]))
-
         if updated > 0:
-            add_notification(
-                conn, "SCORE_SYNC", "Score Update",
-                f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။",
-            )
-
+            add_notification(conn, "SCORE_SYNC", "Score Update", f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။")
     await broadcast_event("board_updated", {"count": updated, "settled": settled_total})
     if settled_total > 0:
         await broadcast_event("slip_settled", {"auto_count": settled_total})
@@ -1464,19 +1406,11 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
         return {"added": 0}
     added_rows = []
     with get_conn() as conn:
-        max_ord_row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)
-        ).fetchone()
-        max_ord = int(max_ord_row["m"])
+        max_ord = int(conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)).fetchone()["m"])
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
             cur = conn.execute(
-                """
-                INSERT INTO board_rows
-                (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                RETURNING id
-                """,
+                "INSERT INTO board_rows (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (bt, max_ord + i + 1, payload.time_text.strip(), p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
             added_rows.append(int(cur.fetchone()["id"]))
@@ -1494,8 +1428,7 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
         fields = payload.model_dump(exclude_none=True)
         if fields:
             sets = ", ".join(f"{k} = ?" for k in fields.keys())
-            vals = list(fields.values()) + [row_id]
-            conn.execute(f"UPDATE board_rows SET {sets} WHERE id = ?", vals)
+            conn.execute(f"UPDATE board_rows SET {sets} WHERE id = ?", list(fields.values()) + [row_id])
         updated = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
         if updated["is_finished"] and updated["home_score"] is not None and updated["away_score"] is not None:
             settled = yz_settle_row_slips(conn, row_id)
@@ -1526,10 +1459,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
             raise HTTPException(status_code=404, detail="Board not found")
         board_date = (payload.board_date or board["board_date"]).strip()
         rules_text = payload.rules_text if payload.rules_text is not None else board["rules_text"]
-        conn.execute(
-            "UPDATE boards SET board_date = ?, rules_text = ?, is_locked = 0, lock_reason = '' WHERE board_type = ?",
-            (board_date, rules_text, bt),
-        )
+        conn.execute("UPDATE boards SET board_date = ?, rules_text = ?, is_locked = 0, lock_reason = '' WHERE board_type = ?", (board_date, rules_text, bt))
         if bt == "BD" and payload.slot_time:
             conn.execute("UPDATE board_rows SET slot_locked = 0 WHERE board_type = 'BD' AND time_text = ?", (payload.slot_time.strip(),))
             add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ")
@@ -1538,7 +1468,6 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
             label = format_myanmar_date_label(board_date)
             add_notification(conn, "MIX_RELEASE", "မောင်းဇယား ထွက်ရှိပြီ", f"{label} မောင်း ထွက်ရှိပါပြီ")
             notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်း ထွက်ရှိပါပြီ"}
-
     await broadcast_event("board_updated", {"board": bt})
     if notif_payload:
         await broadcast_push(notif_payload["title"], notif_payload["message"])
@@ -1556,7 +1485,6 @@ async def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_a
         if not payload.locked and payload.announce:
             add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{slot} BD ထွက်ရှိပါပြီ")
             notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{slot} BD ထွက်ရှိပါပြီ"}
-
     await broadcast_event("board_updated", {"slot": slot, "locked": payload.locked})
     if notif_payload:
         await broadcast_push(notif_payload["title"], notif_payload["message"])
@@ -1583,7 +1511,6 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
         credited = int(slip["settled_credited"])
         legs = [l.model_dump() for l in payload.legs] if payload.legs else json.loads(slip["legs_json"])
 
-        # Revert previous credit when changing status
         if credited == 1 and new_status not in ("WIN", "WIN_PCT", "DRAW", "LOSE_PCT", "MINUS_PCT"):
             prev_credit = float(slip["net_payout"])
             if prev_credit > 0:
@@ -1592,74 +1519,46 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
             credited = 0
 
         if slip["slip_type"] == "MIX":
-            # Ensure all legs have outcome set
             for l in legs:
                 if not l.get("outcome"):
                     l["outcome"] = "PENDING"
-
             payout = yz_calc_mix_payout(stake, legs)
-
             if new_status == "LOSE" or payout["broken"]:
                 conn.execute(
-                    """UPDATE slips SET status='LOSE', legs_json=?, gross_payout=0, tax_amount=0,
-                       net_payout=0, praise_text='', settled_credited=0, settled_at=? WHERE id=?""",
+                    "UPDATE slips SET status='LOSE', legs_json=?, gross_payout=0, tax_amount=0, net_payout=0, praise_text='', settled_credited=0, settled_at=? WHERE id=?",
                     (json.dumps(legs, ensure_ascii=False), now_str(), slip_id),
                 )
                 result = {"ok": True, "status": "LOSE"}
-
             elif new_status == "WIN":
                 net = payout["net"]
-                praise = yz_praise_message(payout["profit"] - payout["tax"])
+                praise = yz_praise_message(net - stake, net_payout=net, stake=stake)
                 if credited == 0:
                     conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (net, user_id))
-                    record_ledger(
-                        conn, user_id, "MIX_WIN_CREDIT", net,
-                        f"Slip #{slip_id} YZM credited (profit {payout['profit']:,.0f}, tax {payout['tax']:,.0f})",
-                    )
+                    record_ledger(conn, user_id, "MIX_WIN_CREDIT", net, f"Slip #{slip_id} YZM credited (subtotal {payout['subtotal']:,.0f}, tax {payout['tax']:,.0f})")
                 conn.execute(
-                    """UPDATE slips SET status='WIN', legs_json=?, gross_payout=?, tax_amount=?,
-                       net_payout=?, praise_text=?, settled_credited=1, settled_at=? WHERE id=?""",
-                    (
-                        json.dumps(legs, ensure_ascii=False), payout["subtotal"], payout["tax"],
-                        net, praise, now_str(), slip_id,
-                    ),
+                    "UPDATE slips SET status='WIN', legs_json=?, gross_payout=?, tax_amount=?, net_payout=?, praise_text=?, settled_credited=1, settled_at=? WHERE id=?",
+                    (json.dumps(legs, ensure_ascii=False), payout["subtotal"], payout["tax"], net, praise, now_str(), slip_id),
                 )
                 result = {"ok": True, "status": "WIN", "net_payout": net, "praise": praise}
-
             else:
                 conn.execute(
                     "UPDATE slips SET status=?, legs_json=?, settled_credited=0, settled_at=? WHERE id=?",
                     (new_status, json.dumps(legs, ensure_ascii=False), now_str(), slip_id),
                 )
                 result = {"ok": True, "status": new_status}
-
-        else:  # BD
+        else:
             leg = legs[0]
             odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
             pct_val = float(leg.get("pct") or 0.0)
-
-            # Determine outcome from new_status (or leg.outcome if new_status is generic)
             leg_outcome = (leg.get("outcome") or "").upper()
-
             if new_status == "WIN":
-                # If leg.outcome is PLUS_PCT, treat as WIN_PCT
-                if leg_outcome == "PLUS_PCT":
-                    outcome_for_calc = "PLUS_PCT"
-                else:
-                    outcome_for_calc = "WIN"
+                outcome_for_calc = "PLUS_PCT" if leg_outcome == "PLUS_PCT" else "WIN"
             elif new_status == "LOSE":
-                if leg_outcome == "MINUS_PCT":
-                    outcome_for_calc = "MINUS_PCT"
-                else:
-                    outcome_for_calc = "LOSE"
-            elif new_status == "DRAW":
-                outcome_for_calc = "DRAW"
+                outcome_for_calc = "MINUS_PCT" if leg_outcome == "MINUS_PCT" else "LOSE"
             elif new_status == "WIN_PCT":
                 outcome_for_calc = "PLUS_PCT"
             elif new_status in ("LOSE_PCT", "MINUS_PCT"):
                 outcome_for_calc = "MINUS_PCT"
-            elif new_status == "PENDING":
-                outcome_for_calc = "PENDING"
             else:
                 outcome_for_calc = new_status
 
@@ -1671,50 +1570,37 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                 result = {"ok": True, "status": "PENDING"}
             else:
                 payout = yz_calc_bd_payout(stake, odds, outcome_for_calc, pct_val)
-                final_status = payout["outcome"]
-                net = payout["net"]
-
+                final_status, net = payout["outcome"], payout["net"]
                 if final_status in ("WIN", "WIN_PCT"):
                     if credited == 0:
                         conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (net, user_id))
-                        record_ledger(
-                            conn, user_id, f"BD_{final_status}_CREDIT", net,
-                            f"Slip #{slip_id} BD {final_status} (profit {payout['profit']:,.0f}, tax {payout['tax']:,.0f})",
-                        )
+                        record_ledger(conn, user_id, f"BD_{final_status}_CREDIT", net, f"Slip #{slip_id} BD {final_status}")
                     conn.execute(
-                        """UPDATE slips SET status=?, tax_amount=?, net_payout=?,
-                           settled_credited=1, settled_at=? WHERE id=?""",
+                        "UPDATE slips SET status=?, tax_amount=?, net_payout=?, settled_credited=1, settled_at=? WHERE id=?",
                         (final_status, payout["tax"], net, now_str(), slip_id),
                     )
                     result = {"ok": True, "status": final_status, "net_payout": net}
-
                 elif final_status == "LOSE_PCT":
                     if credited == 0:
                         conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (net, user_id))
-                        record_ledger(
-                            conn, user_id, "BD_LOSE_PCT_REFUND", net,
-                            f"Slip #{slip_id} BD LOSE {pct_val:.0f}% (loss {payout['loss']:,.0f}, refund {net:,.0f})",
-                        )
+                        record_ledger(conn, user_id, "BD_LOSE_PCT_REFUND", net, f"Slip #{slip_id} BD LOSE {pct_val:.0f}%")
                     conn.execute(
-                        """UPDATE slips SET status='LOSE_PCT', tax_amount=0, net_payout=?,
-                           settled_credited=1, settled_at=? WHERE id=?""",
+                        "UPDATE slips SET status='LOSE_PCT', tax_amount=0, net_payout=?, settled_credited=1, settled_at=? WHERE id=?",
                         (net, now_str(), slip_id),
                     )
                     result = {"ok": True, "status": "LOSE_PCT", "net_payout": net}
-
                 elif final_status == "DRAW":
                     if credited == 0:
                         conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (stake, user_id))
                         record_ledger(conn, user_id, "BD_PUSH_REFUND", stake, f"Slip #{slip_id} push refund")
                     conn.execute(
-                        """UPDATE slips SET status='DRAW', net_payout=?, settled_credited=1, settled_at=? WHERE id=?""",
+                        "UPDATE slips SET status='DRAW', net_payout=?, settled_credited=1, settled_at=? WHERE id=?",
                         (stake, now_str(), slip_id),
                     )
                     result = {"ok": True, "status": "DRAW"}
-
-                else:  # LOSE
+                else:
                     conn.execute(
-                        """UPDATE slips SET status='LOSE', legs_json=?, settled_credited=0, settled_at=? WHERE id=?""",
+                        "UPDATE slips SET status='LOSE', legs_json=?, settled_credited=0, settled_at=? WHERE id=?",
                         (json.dumps(legs, ensure_ascii=False), now_str(), slip_id),
                     )
                     result = {"ok": True, "status": "LOSE"}
@@ -1726,7 +1612,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
 
 
 # ============================================================
-# ADMIN SUMMARY (Daily & Weekly)
+# ADMIN SUMMARY, STATEMENTS, SETTINGS, NOTIFY, PUSH, ALIASES, IMPORT
 # ============================================================
 def _empty_stats():
     return {
@@ -1739,34 +1625,23 @@ def _empty_stats():
 
 
 def _accumulate_slip(stats: dict, s: dict):
-    """Accumulate slip into stats — user POV: plus=gain, minus=loss."""
     status = (s.get("status") or "PENDING").upper()
     slip_type = (s.get("slip_type") or "").upper()
     stake = float(s.get("stake") or 0)
     net_payout = float(s.get("net_payout") or 0)
     cashback = float(s.get("bonus_amount") or 0) if slip_type == "MIX" else 0.0
-
-    if status == "WIN" or status == "WIN_PCT":
-        plus = max(0.0, net_payout - stake)
-        minus = 0.0
+    if status in ("WIN", "WIN_PCT"):
+        plus, minus = max(0.0, net_payout - stake), 0.0
     elif status == "LOSE":
-        plus = 0.0
-        minus = stake
+        plus, minus = 0.0, stake
     elif status == "LOSE_PCT":
-        plus = 0.0
-        minus = max(0.0, stake - net_payout)
-    elif status == "DRAW":
-        plus = 0.0
-        minus = 0.0
-    else:  # PENDING or invalid
-        plus = 0.0
-        minus = 0.0
-
+        plus, minus = 0.0, max(0.0, stake - net_payout)
+    else:
+        plus, minus = 0.0, 0.0
     stats["slip_count"] += 1
     stats["total_plus"] += plus
     stats["total_minus"] += minus
     stats["total_cashback"] += cashback
-
     if slip_type == "MIX":
         stats["mix_count"] += 1
         stats["mix_plus"] += plus
@@ -1776,7 +1651,6 @@ def _accumulate_slip(stats: dict, s: dict):
         stats["bd_count"] += 1
         stats["bd_plus"] += plus
         stats["bd_minus"] += minus
-
     stats["net_user"] = round(stats["total_plus"] - stats["total_minus"], 2)
     stats["net_admin"] = round(stats["total_minus"] - stats["total_plus"] - stats["total_cashback"], 2)
     stats["mix_net"] = round(stats["mix_minus"] - stats["mix_plus"] - stats["mix_cashback"], 2)
@@ -1788,23 +1662,14 @@ def api_admin_summary(_: None = Depends(require_admin)):
     with get_conn() as conn:
         cleanup_old_records(conn)
         slips = conn.execute("SELECT * FROM slips ORDER BY id DESC").fetchall()
-
-    daily_map = {}
-    weekly_map = {}
-
+    daily_map, weekly_map = {}, {}
     for row in slips:
         s = dict(row)
         date_key = (s.get("created_at") or "")[:10]
         if not date_key:
             continue
-
-        d = daily_map.get(date_key)
-        if not d:
-            d = _empty_stats()
-            d["date"] = date_key
-            daily_map[date_key] = d
+        d = daily_map.setdefault(date_key, {**_empty_stats(), "date": date_key})
         _accumulate_slip(d, s)
-
         try:
             dt = datetime.strptime(date_key, "%Y-%m-%d")
             iso_year, iso_week, iso_wd = dt.isocalendar()
@@ -1813,44 +1678,20 @@ def api_admin_summary(_: None = Depends(require_admin)):
             sunday = monday + timedelta(days=6)
             week_label = f"{monday.strftime('%d/%m')} - {sunday.strftime('%d/%m/%Y')}"
         except Exception:
-            week_key = date_key
-            week_label = date_key
-            monday = dt
-            sunday = dt
-
-        w = weekly_map.get(week_key)
-        if not w:
-            w = _empty_stats()
-            w["week"] = week_key
-            w["week_label"] = week_label
-            w["start_date"] = monday.strftime("%Y-%m-%d")
-            w["end_date"] = sunday.strftime("%Y-%m-%d")
-            weekly_map[week_key] = w
+            week_key, week_label, monday, sunday = date_key, date_key, datetime.now(), datetime.now()
+        w = weekly_map.setdefault(week_key, {**_empty_stats(), "week": week_key, "week_label": week_label, "start_date": monday.strftime("%Y-%m-%d"), "end_date": sunday.strftime("%Y-%m-%d")})
         _accumulate_slip(w, s)
-
-    daily_list = sorted(daily_map.values(), key=lambda x: x["date"], reverse=True)
-    weekly_list = sorted(weekly_map.values(), key=lambda x: x["start_date"], reverse=True)
-
     return {
-        "daily": daily_list,
-        "weekly": weekly_list,
+        "daily": sorted(daily_map.values(), key=lambda x: x["date"], reverse=True),
+        "weekly": sorted(weekly_map.values(), key=lambda x: x["start_date"], reverse=True),
         "auto_delete_days": AUTO_DELETE_DAYS,
         "generated_at": now_str(),
     }
 
 
-# ============================================================
-# STATEMENTS
-# ============================================================
 def _build_user_statements(conn, user_id: int) -> dict:
-    slips = conn.execute(
-        "SELECT * FROM slips WHERE user_id = ? ORDER BY id DESC", (user_id,)
-    ).fetchall()
-
-    rows_map = {}
-    for rr in conn.execute("SELECT * FROM board_rows").fetchall():
-        rows_map[int(rr["id"])] = dict(rr)
-
+    slips = conn.execute("SELECT * FROM slips WHERE user_id = ? ORDER BY id DESC", (user_id,)).fetchall()
+    rows_map = {int(rr["id"]): dict(rr) for rr in conn.execute("SELECT * FROM board_rows").fetchall()}
     dates_map = {}
     for s in slips:
         s = dict(s)
@@ -1860,8 +1701,7 @@ def _build_user_statements(conn, user_id: int) -> dict:
             legs = []
         enriched = []
         for l in legs:
-            rid = int(l.get("row_id") or 0)
-            row = rows_map.get(rid)
+            row = rows_map.get(int(l.get("row_id") or 0))
             enriched.append({
                 **l,
                 "ft_score": f"{row['home_score']}-{row['away_score']}" if row and row.get("is_finished") and row.get("home_score") is not None else None,
@@ -1870,35 +1710,29 @@ def _build_user_statements(conn, user_id: int) -> dict:
                 "time_text": row.get("time_text") if row else "",
             })
         status = s["status"]
-        plus_amt = float(s["net_payout"]) if status == "WIN" else 0.0
-        minus_amt = float(s["stake"]) if status == "LOSE" else 0.0
+        plus_amt = float(s["net_payout"]) if status in ("WIN", "WIN_PCT") else 0.0
+        minus_amt = float(s["stake"]) if status == "LOSE" else (max(0.0, float(s["stake"]) - float(s["net_payout"] or 0)) if status == "LOSE_PCT" else 0.0)
         date_key = (s["created_at"] or "")[:10]
         d = dates_map.setdefault(date_key, {"date": date_key, "slips": [], "plus_total": 0.0, "minus_total": 0.0})
         d["slips"].append({
             "id": s["id"], "slip_type": s["slip_type"], "status": status,
             "stake": float(s["stake"]), "bonus_amount": float(s["bonus_amount"] or 0),
             "tax_amount": float(s["tax_amount"] or 0), "net_payout": float(s["net_payout"] or 0),
-            "praise_text": s["praise_text"] or "",
-            "created_at": s["created_at"], "settled_at": s.get("settled_at") or "",
-            "legs": enriched, "plus": plus_amt, "minus": minus_amt,
+            "praise_text": s["praise_text"] or "", "created_at": s["created_at"],
+            "settled_at": s.get("settled_at") or "", "legs": enriched, "plus": plus_amt, "minus": minus_amt,
         })
         d["plus_total"] += plus_amt
         d["minus_total"] += minus_amt
-
-    dates = sorted(dates_map.values(), key=lambda x: x["date"], reverse=True)
-
-    ledger_rows = conn.execute(
-        "SELECT * FROM ledger WHERE user_id = ? ORDER BY id DESC", (user_id,)
-    ).fetchall()
+    ledger_rows = conn.execute("SELECT * FROM ledger WHERE user_id = ? ORDER BY id DESC", (user_id,)).fetchall()
     ledger_map = {}
     for lr in ledger_rows:
         lr = dict(lr)
         dk = (lr["created_at"] or "")[:10]
-        g = ledger_map.setdefault(dk, {"date": dk, "entries": []})
-        g["entries"].append(lr)
-    ledger_dates = sorted(ledger_map.values(), key=lambda x: x["date"], reverse=True)
-
-    return {"dates": dates, "ledger_dates": ledger_dates}
+        ledger_map.setdefault(dk, {"date": dk, "entries": []})["entries"].append(lr)
+    return {
+        "dates": sorted(dates_map.values(), key=lambda x: x["date"], reverse=True),
+        "ledger_dates": sorted(ledger_map.values(), key=lambda x: x["date"], reverse=True),
+    }
 
 
 @app.get("/api/statements")
@@ -1917,11 +1751,8 @@ def api_admin_statements(_: None = Depends(require_admin)):
             "SELECT s.*, COALESCE(u.username, 'user01') AS username FROM slips s LEFT JOIN users u ON s.user_id = u.id ORDER BY s.id DESC"
         ).fetchall()
         rows_map = {int(r["id"]): dict(r) for r in conn.execute("SELECT * FROM board_rows").fetchall()}
-
-        dates_map = {}
-        users_today = {}
+        dates_map, users_today = {}, {}
         today_key = datetime.now().strftime("%Y-%m-%d")
-
         for s_row in slips:
             s = dict(s_row)
             try:
@@ -1930,8 +1761,7 @@ def api_admin_statements(_: None = Depends(require_admin)):
                 legs = []
             enriched = []
             for l in legs:
-                rid = int(l.get("row_id") or 0)
-                row = rows_map.get(rid)
+                row = rows_map.get(int(l.get("row_id") or 0))
                 enriched.append({
                     **l,
                     "ft_score": f"{row['home_score']}-{row['away_score']}" if row and row.get("is_finished") and row.get("home_score") is not None else None,
@@ -1940,64 +1770,43 @@ def api_admin_statements(_: None = Depends(require_admin)):
                     "time_text": row.get("time_text") if row else "",
                 })
             status = s["status"]
-            plus_amt = float(s["net_payout"]) if status == "WIN" else 0.0
-            minus_amt = float(s["stake"]) if status == "LOSE" else 0.0
+            plus_amt = float(s["net_payout"]) if status in ("WIN", "WIN_PCT") else 0.0
+            minus_amt = float(s["stake"]) if status == "LOSE" else (max(0.0, float(s["stake"]) - float(s["net_payout"] or 0)) if status == "LOSE_PCT" else 0.0)
             date_key = (s["created_at"] or "")[:10]
             d = dates_map.setdefault(date_key, {
                 "date": date_key, "slips": [], "plus_total": 0.0, "minus_total": 0.0,
                 "mix_count": 0, "bd_count": 0, "mix_plus": 0.0, "mix_minus": 0.0,
-                "bd_plus": 0.0, "bd_minus": 0.0, "users": {}
+                "bd_plus": 0.0, "bd_minus": 0.0, "users": {},
             })
-            item = {
+            d["slips"].append({
                 "id": s["id"], "username": s["username"], "user_id": s["user_id"],
-                "slip_type": s["slip_type"], "status": status,
-                "stake": float(s["stake"]), "net_payout": float(s["net_payout"] or 0),
-                "created_at": s["created_at"], "settled_at": s.get("settled_at") or "",
-                "legs": enriched, "plus": plus_amt, "minus": minus_amt,
-            }
-            d["slips"].append(item)
+                "slip_type": s["slip_type"], "status": status, "stake": float(s["stake"]),
+                "net_payout": float(s["net_payout"] or 0), "created_at": s["created_at"],
+                "settled_at": s.get("settled_at") or "", "legs": enriched, "plus": plus_amt, "minus": minus_amt,
+            })
             d["plus_total"] += plus_amt
             d["minus_total"] += minus_amt
             if s["slip_type"] == "MIX":
-                d["mix_count"] += 1
-                d["mix_plus"] += plus_amt
-                d["mix_minus"] += minus_amt
+                d["mix_count"] += 1; d["mix_plus"] += plus_amt; d["mix_minus"] += minus_amt
             else:
-                d["bd_count"] += 1
-                d["bd_plus"] += plus_amt
-                d["bd_minus"] += minus_amt
-
+                d["bd_count"] += 1; d["bd_plus"] += plus_amt; d["bd_minus"] += minus_amt
             uname = s["username"]
             ud = d["users"].setdefault(uname, {"plus": 0.0, "minus": 0.0, "count": 0, "mix_plus": 0.0, "mix_minus": 0.0, "bd_plus": 0.0, "bd_minus": 0.0})
-            ud["plus"] += plus_amt
-            ud["minus"] += minus_amt
-            ud["count"] += 1
+            ud["plus"] += plus_amt; ud["minus"] += minus_amt; ud["count"] += 1
             if s["slip_type"] == "MIX":
-                ud["mix_plus"] += plus_amt
-                ud["mix_minus"] += minus_amt
+                ud["mix_plus"] += plus_amt; ud["mix_minus"] += minus_amt
             else:
-                ud["bd_plus"] += plus_amt
-                ud["bd_minus"] += minus_amt
-
+                ud["bd_plus"] += plus_amt; ud["bd_minus"] += minus_amt
             if date_key == today_key:
                 u = users_today.setdefault(uname, {"plus": 0.0, "minus": 0.0, "count": 0, "mix_plus": 0.0, "mix_minus": 0.0, "bd_plus": 0.0, "bd_minus": 0.0})
-                u["plus"] += plus_amt
-                u["minus"] += minus_amt
-                u["count"] += 1
+                u["plus"] += plus_amt; u["minus"] += minus_amt; u["count"] += 1
                 if s["slip_type"] == "MIX":
-                    u["mix_plus"] += plus_amt
-                    u["mix_minus"] += minus_amt
+                    u["mix_plus"] += plus_amt; u["mix_minus"] += minus_amt
                 else:
-                    u["bd_plus"] += plus_amt
-                    u["bd_minus"] += minus_amt
-
-        dates = sorted(dates_map.values(), key=lambda x: x["date"], reverse=True)
-        return {"dates": dates, "users_today": users_today}
+                    u["bd_plus"] += plus_amt; u["bd_minus"] += minus_amt
+        return {"dates": sorted(dates_map.values(), key=lambda x: x["date"], reverse=True), "users_today": users_today}
 
 
-# ============================================================
-# SETTINGS + NOTIFY + PUSH
-# ============================================================
 @app.get("/api/admin/settings")
 def api_get_settings(_: None = Depends(require_admin)):
     with get_conn() as conn:
@@ -2008,14 +1817,8 @@ def api_get_settings(_: None = Depends(require_admin)):
 @app.post("/api/admin/settings")
 async def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require_admin)):
     with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('football_api_url', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-            (payload.football_api_url.strip(),),
-        )
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('football_api_key', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-            (payload.football_api_key.strip(),),
-        )
+        conn.execute("INSERT INTO settings (key, value) VALUES ('football_api_url', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (payload.football_api_url.strip(),))
+        conn.execute("INSERT INTO settings (key, value) VALUES ('football_api_key', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (payload.football_api_key.strip(),))
     return {"ok": True}
 
 
@@ -2049,8 +1852,7 @@ def api_push_vapid_public():
 @app.post("/api/push/subscribe")
 async def api_push_subscribe(payload: PushSubscriptionRequest):
     keys = payload.keys or {}
-    p256dh = keys.get("p256dh") or ""
-    auth = keys.get("auth") or ""
+    p256dh, auth = keys.get("p256dh") or "", keys.get("auth") or ""
     if not payload.endpoint or not p256dh or not auth:
         raise HTTPException(status_code=400, detail="Invalid subscription")
     with get_conn() as conn:
@@ -2070,9 +1872,6 @@ async def api_push_unsubscribe(payload: dict):
     return {"ok": True}
 
 
-# ============================================================
-# TEAM ALIASES
-# ============================================================
 @app.get("/api/admin/aliases")
 def api_get_aliases(_: None = Depends(require_admin)):
     with get_conn() as conn:
@@ -2082,17 +1881,12 @@ def api_get_aliases(_: None = Depends(require_admin)):
 
 @app.post("/api/admin/aliases")
 async def api_add_alias(payload: AliasRequest, _: None = Depends(require_admin)):
-    api_name = payload.api_name.strip()
-    local_name = payload.local_name.strip()
+    api_name, local_name = payload.api_name.strip(), payload.local_name.strip()
     if not api_name or not local_name:
         raise HTTPException(status_code=400, detail="api_name နှင့် local_name လိုအပ်ပါသည်။")
     with get_conn() as conn:
         conn.execute(
-            """
-            INSERT INTO team_aliases (local_name, api_name, created_at)
-            VALUES (?, ?, ?)
-            ON CONFLICT (local_name) DO UPDATE SET api_name = EXCLUDED.api_name
-            """,
+            "INSERT INTO team_aliases (local_name, api_name, created_at) VALUES (?, ?, ?) ON CONFLICT (local_name) DO UPDATE SET api_name = EXCLUDED.api_name",
             (local_name, api_name, now_str()),
         )
     return {"ok": True}
@@ -2105,47 +1899,33 @@ async def api_delete_alias(alias_id: int, _: None = Depends(require_admin)):
     return {"ok": True}
 
 
-# ============================================================
-# SELECTIVE IMPORT (Preview + Import Selected)
-# ============================================================
 @app.post("/api/admin/import-preview")
 async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(require_admin)):
     bt = payload.board_type.upper()
     if bt not in ("MIX", "BD"):
         raise HTTPException(status_code=400, detail="board_type must be MIX or BD")
-
     with get_conn() as conn:
         cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
-    api_url = (cfg.get("football_api_url") or "").strip()
-    api_key = (cfg.get("football_api_key") or "").strip()
+    api_url, api_key = (cfg.get("football_api_url") or "").strip(), (cfg.get("football_api_key") or "").strip()
     if not api_url:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
-
     raw_fixtures = await _fetch_api_fixtures(api_url, api_key, payload.date, payload.league_id)
-
     out = []
     with get_conn() as conn:
         existing_ids = {
             str(r["external_fixture_id"])
-            for r in conn.execute(
-                "SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''",
-                (bt,),
-            ).fetchall()
+            for r in conn.execute("SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''", (bt,)).fetchall()
         }
         for raw in raw_fixtures:
             fx = normalize_fixture(raw)
             if not fx["id"]:
                 continue
             out.append({
-                "id": fx["id"],
-                "home_api": fx["home"],
-                "away_api": fx["away"],
+                "id": fx["id"], "home_api": fx["home"], "away_api": fx["away"],
                 "home_local": _translate_team_name(conn, fx["home"]),
                 "away_local": _translate_team_name(conn, fx["away"]),
-                "time": kickoff_to_mm(fx["date"]),
-                "finished": fx["finished"],
-                "home_score": fx["home_score"],
-                "away_score": fx["away_score"],
+                "time": kickoff_to_mm(fx["date"]), "finished": fx["finished"],
+                "home_score": fx["home_score"], "away_score": fx["away_score"],
                 "already_imported": fx["id"] in existing_ids,
             })
     out.sort(key=lambda x: x["time"])
@@ -2159,23 +1939,13 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
         raise HTTPException(status_code=400, detail="board_type must be MIX or BD")
     if not payload.fixtures:
         raise HTTPException(status_code=400, detail="ရွေးထားသော ပွဲစဉ် မရှိပါ။")
-
-    added_rows = []
-    skipped = 0
-
+    added_rows, skipped = [], 0
     with get_conn() as conn:
         existing_ids = {
             str(r["external_fixture_id"])
-            for r in conn.execute(
-                "SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''",
-                (bt,),
-            ).fetchall()
+            for r in conn.execute("SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''", (bt,)).fetchall()
         }
-        max_ord_row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)
-        ).fetchone()
-        max_ord = int(max_ord_row["m"])
-
+        max_ord = int(conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)).fetchone()["m"])
         for fx in payload.fixtures:
             ext_id = str(fx.get("id") or "").strip()
             if not ext_id:
@@ -2183,33 +1953,339 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             if payload.only_missing and ext_id in existing_ids:
                 skipped += 1
                 continue
-
-            home_api = str(fx.get("home_api") or "").strip()
-            away_api = str(fx.get("away_api") or "").strip()
+            home_local = _translate_team_name(conn, str(fx.get("home_api") or "").strip()) or "(Home)"
+            away_local = _translate_team_name(conn, str(fx.get("away_api") or "").strip()) or "(Away)"
             kickoff = str(fx.get("time") or "TBD").strip() or "TBD"
-
-            home_local = _translate_team_name(conn, home_api) or "(Home)"
-            away_local = _translate_team_name(conn, away_api) or "(Away)"
-
             max_ord += 1
             cur = conn.execute(
-                """
-                INSERT INTO board_rows
-                (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                RETURNING id
-                """,
+                "INSERT INTO board_rows (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (bt, max_ord, kickoff, "-", home_local, away_local, "-", "-", ext_id),
             )
-            new_id = int(cur.fetchone()["id"])
-            added_rows.append({
-                "row_id": new_id,
-                "id": ext_id,
-                "home": home_local,
-                "away": away_local,
-                "time": kickoff,
-            })
+            added_rows.append({"row_id": int(cur.fetchone()["id"]), "id": ext_id, "home": home_local, "away": away_local, "time": kickoff})
             existing_ids.add(ext_id)
-
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows)})
     return {"ok": True, "board_type": bt, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
+
+
+# ============================================================
+# FLET UI (Merged intact from flet_framework.txt)
+# ============================================================
+@dataclass
+class MatchItem:
+    match_id: str
+    time: str
+    home_team: str
+    away_team: str
+    home_line: Optional[str] = None
+    away_line: Optional[str] = None
+    over_line: Optional[str] = None
+    under_line: Optional[str] = None
+
+
+@dataclass
+class BetSelection:
+    match_id: str
+    match_label: str
+    bet_type: str
+    line_value: str
+
+
+def flet_main(page: ft.Page):
+    page.title = "Shwe Oe - 555 Mix & BD Board"
+    page.theme_mode = ft.ThemeMode.DARK
+    page.bgcolor = "#0F1722"
+    page.padding = 0
+    page.scroll = ft.ScrollMode.ADAPTIVE
+
+    balance = 440000
+    selections: List[BetSelection] = []
+    expanded_match_id: Optional[str] = None
+    active_tab_index = 0
+    is_admin_mode = False
+
+    matches: List[MatchItem] = [
+        MatchItem("M1", "8:30", "ဘရစ်တန်", "အော်ဆွန်", home_line="2+80", over_line="3-10", under_line="3-10"),
+        MatchItem("M2", "22:00", "ချဲလ်ဆီး", "မန်ယူ", home_line="1-60", over_line="3+50", under_line="3+50"),
+        MatchItem("M3", "9:45", "အော်တီကို", "ဆိုက်တာ", away_line="-70", over_line="2-40"),
+    ]
+
+    match_list_col = ft.Column(spacing=12)
+    slip_count_text = ft.Text("ရွေးထားသော ပွဲစဉ် 0/7", size=15, weight=ft.FontWeight.BOLD)
+    slip_details_col = ft.Column(spacing=6)
+    stake_input = ft.TextField(
+        hint_text="လောင်းကြေး (MMK)",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        bgcolor="#1B2533",
+        border_color="#2A384C",
+        color=ft.Colors.WHITE,
+        expand=True,
+    )
+    balance_text = ft.Text(f"{balance:,} Ks", size=18, color="#F5B041", weight=ft.FontWeight.BOLD)
+    warning_text = ft.Text("အနည်းဆုံး ၃ သင်း ရွေးပါ", color="#E74C3C", size=12)
+
+    def show_snack(msg: str):
+        page.snack_bar = ft.SnackBar(ft.Text(msg), bgcolor="#1E88E5")
+        page.snack_bar.open = True
+        page.update()
+
+    def get_selection(match_id: str) -> Optional[BetSelection]:
+        return next((s for s in selections if s.match_id == match_id), None)
+
+    def select_bet(match: MatchItem, bet_type: str, line_val: Optional[str]):
+        nonlocal expanded_match_id
+        if not line_val or not line_val.strip():
+            show_snack(f"⛔ {bet_type} ဘက်တွင် ကြေး (Line) မထည့်ရသေးပါ။")
+            return
+        selections[:] = [s for s in selections if s.match_id != match.match_id]
+        if len(selections) >= 7:
+            show_snack("အများဆုံး ပွဲစဉ် ၇ ပွဲသာ ရွေးနိုင်ပါသည်။")
+            return
+        selections.append(BetSelection(match.match_id, f"{match.home_team} vs {match.away_team}", bet_type, line_val.strip()))
+        expanded_match_id = None
+        render_all()
+
+    def remove_selection(match_id: str):
+        selections[:] = [s for s in selections if s.match_id != match_id]
+        render_all()
+
+    def clear_all():
+        nonlocal expanded_match_id
+        selections.clear()
+        expanded_match_id = None
+        render_all()
+
+    def place_bet():
+        nonlocal balance
+        if len(selections) < 3:
+            warning_text.value = "⚠️ အနည်းဆုံး ၃ သင်း ရွေးပါ"
+            warning_text.color = "#E74C3C"
+            page.update()
+            show_snack("အနည်းဆုံး ၃ ပွဲ ရွေးထားရပါမည်။")
+            return
+        try:
+            stake = int((stake_input.value or "").replace(",", "").strip())
+            if stake <= 0:
+                raise ValueError
+        except Exception:
+            show_snack("လောင်းကြေးအမှန် ထည့်သွင်းပါ။")
+            return
+        if stake > balance:
+            show_snack("လက်ကျန်ငွေ မလုံလောက်ပါ။")
+            return
+        balance -= stake
+        balance_text.value = f"{balance:,} Ks"
+        selections.clear()
+        stake_input.value = ""
+        warning_text.value = "✅ လောင်းကြေးအောင်မြင်စွာ ထည့်သွင်းပြီးပါပြီ"
+        warning_text.color = "#2ECC71"
+        render_all()
+
+    def toggle_match(match_id: str):
+        nonlocal expanded_match_id, active_tab_index
+        expanded_match_id = None if expanded_match_id == match_id else match_id
+        active_tab_index = 0
+        render_all()
+
+    def set_tab(idx: int):
+        nonlocal active_tab_index
+        active_tab_index = idx
+        render_all()
+
+    def build_expanded_tabs(match: MatchItem):
+        tab_configs = [
+            ("အိမ်ကွင်း", match.home_line, "#1E88E5"),
+            ("အဝေးကွင်း", match.away_line, "#8E44AD"),
+            ("ဂိုးပေါင်းအပေါ်", match.over_line, "#27AE60"),
+            ("ဂိုးပေါင်းအောက်", match.under_line, "#D35400"),
+        ]
+        tab_buttons = [
+            ft.Container(
+                content=ft.Text(
+                    label, size=12,
+                    weight=ft.FontWeight.BOLD if idx == active_tab_index else ft.FontWeight.NORMAL,
+                    color=ft.Colors.WHITE if (val and val.strip()) else "#6C7A89",
+                ),
+                bgcolor=color if (idx == active_tab_index and val and val.strip()) else ("#233042" if idx == active_tab_index else "#151E2B"),
+                padding=ft.padding.symmetric(vertical=8, horizontal=6),
+                border_radius=8, expand=True, alignment=ft.alignment.center,
+                on_click=lambda e, i=idx: set_tab(i),
+            )
+            for idx, (label, val, color) in enumerate(tab_configs)
+        ]
+        active_label, active_val, active_color = tab_configs[active_tab_index]
+        has_active_val = bool(active_val and active_val.strip())
+        return ft.Container(
+            content=ft.Column([
+                ft.Row(tab_buttons, spacing=6),
+                ft.Divider(height=10, color="#2A384C"),
+                ft.Container(
+                    content=ft.Column([
+                        ft.Text(f"ရွေးထားသော အခြမ်း - {active_label}", size=12, color="#AAB7C4"),
+                        ft.Text(
+                            active_val if has_active_val else "ကြေး (Line) မထည့်ရသေးပါ",
+                            size=20, weight=ft.FontWeight.BOLD,
+                            color=ft.Colors.WHITE if has_active_val else "#E74C3C",
+                        ),
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4),
+                    bgcolor="#101823", border_radius=8, padding=12, alignment=ft.alignment.center,
+                ),
+                ft.ElevatedButton(
+                    content=ft.Text(f"{active_label} ({active_val}) ရွေးမည်" if has_active_val else "ကြေးမရှိသဖြင့် မရွေးနိုင်ပါ", weight=ft.FontWeight.BOLD),
+                    style=ft.ButtonStyle(bgcolor=active_color if has_active_val else "#2C3E50", color=ft.Colors.WHITE, shape=ft.RoundedRectangleBorder(radius=8)),
+                    width=float("inf"), height=42, disabled=not has_active_val,
+                    on_click=lambda e: select_bet(match, active_label, active_val),
+                ),
+            ], spacing=8),
+            padding=12, margin=ft.margin.only(top=8), bgcolor="#182230",
+            border_radius=10, border=ft.border.all(1, "#2E4057"),
+        )
+
+    def build_match_card(match: MatchItem):
+        is_expanded = expanded_match_id == match.match_id
+        chosen = get_selection(match.match_id)
+        parts = []
+        if match.home_line: parts.append(f"အိမ် {match.home_line}")
+        if match.away_line: parts.append(f"အဝေး {match.away_line}")
+        if match.over_line: parts.append(f"O/U {match.over_line}")
+        if match.under_line and match.under_line != match.over_line: parts.append(f"U {match.under_line}")
+        summary_str = " | ".join(parts) if parts else "ကြေးမရှိသေးပါ"
+        card_header = ft.Container(
+            content=ft.Column([
+                ft.Row([
+                    ft.Text(match.time, size=16, weight=ft.FontWeight.BOLD, color="#F5B041"),
+                    ft.Text(f"{match.home_team}  vs  {match.away_team}", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, expand=True),
+                    ft.Icon(ft.Icons.KEYBOARD_ARROW_UP if is_expanded else ft.Icons.KEYBOARD_ARROW_DOWN, color="#AAB7C4"),
+                ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                ft.Row([
+                    ft.Text(f"စာရင်းကြေး: {summary_str}", size=12, color="#8FA3B8", expand=True),
+                    ft.Container(
+                        content=ft.Text(f"✔ {chosen.bet_type} {chosen.line_value}", size=11, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
+                        bgcolor="#27AE60", padding=ft.padding.symmetric(horizontal=8, vertical=3), border_radius=6,
+                    ) if chosen else ft.Container(),
+                ]),
+            ], spacing=6),
+            padding=14, bgcolor="#1B2533", border_radius=10,
+            border=ft.border.all(1, "#27AE60" if chosen else "#2A384C"),
+            on_click=lambda e: toggle_match(match.match_id),
+        )
+        return ft.Column([card_header, build_expanded_tabs(match)], spacing=0) if is_expanded else card_header
+
+    def build_admin_panel():
+        if not is_admin_mode:
+            return ft.Container()
+        admin_cards = []
+        for m in matches:
+            hi = ft.TextField(label="အိမ်ကွင်း ကြေး", value=m.home_line or "", dense=True, width=110, text_size=12)
+            ai = ft.TextField(label="အဝေးကွင်း ကြေး", value=m.away_line or "", dense=True, width=110, text_size=12)
+            oi = ft.TextField(label="ဂိုးပေါင်းအပေါ်", value=m.over_line or "", dense=True, width=110, text_size=12)
+            ui = ft.TextField(label="ဂိုးပေါင်းအောက်", value=m.under_line or "", dense=True, width=110, text_size=12)
+
+            def save_admin(e, item=m, h=hi, a=ai, o=oi, u=ui):
+                item.home_line = h.value.strip() or None
+                item.away_line = a.value.strip() or None
+                item.over_line = o.value.strip() or None
+                item.under_line = u.value.strip() or None
+                show_snack(f"✅ {item.home_team} vs {item.away_team} ကြေး သိမ်းဆည်းပြီးပါပြီ")
+                render_all()
+
+            admin_cards.append(ft.Container(
+                content=ft.Column([
+                    ft.Text(f"{m.time} | {m.home_team} vs {m.away_team}", weight=ft.FontWeight.BOLD),
+                    ft.Row([hi, ai], spacing=8),
+                    ft.Row([oi, ui], spacing=8),
+                    ft.ElevatedButton("သိမ်းမည်", icon=ft.Icons.SAVE, on_click=save_admin, height=36),
+                ], spacing=6),
+                bgcolor="#1A2433", padding=10, border_radius=8,
+            ))
+        return ft.Container(
+            content=ft.Column([
+                ft.Text("🔧 Admin Manual ကြေးထည့်သည့်စနစ် (အိမ်/အဝေး သီးသန့်)", color="#F5B041", weight=ft.FontWeight.BOLD),
+                ft.Text("မထည့်ထားသောဘက်ကို Blank ထားပါက User ဘက်တွင် ထိုဘက်၌ ကြေးပေါ်မည်မဟုတ်ပါ။", size=12, color="#AAB7C4"),
+                *admin_cards,
+            ], spacing=10),
+            bgcolor="#121A26", padding=12, border_radius=10, margin=ft.margin.only(bottom=12),
+        )
+
+    def render_all():
+        match_list_col.controls.clear()
+        if is_admin_mode:
+            match_list_col.controls.append(build_admin_panel())
+        for m in matches:
+            match_list_col.controls.append(build_match_card(m))
+        slip_count_text.value = f"ရွေးထားသော ပွဲစဉ် {len(selections)}/7"
+        slip_details_col.controls.clear()
+        for s in selections:
+            slip_details_col.controls.append(ft.Container(
+                content=ft.Row([
+                    ft.Text(f"• {s.match_label} — [{s.bet_type}: {s.line_value}]", size=12, color=ft.Colors.WHITE, expand=True),
+                    ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, icon_color="#E74C3C", on_click=lambda e, mid=s.match_id: remove_selection(mid)),
+                ]),
+                bgcolor="#192434", padding=ft.padding.symmetric(horizontal=8, vertical=2), border_radius=6,
+            ))
+        if len(selections) < 3:
+            warning_text.value = "အနည်းဆုံး ၃ သင်း ရွေးပါ"
+            warning_text.color = "#E74C3C"
+        page.update()
+
+    def toggle_admin():
+        nonlocal is_admin_mode
+        is_admin_mode = not is_admin_mode
+        render_all()
+
+    header = ft.Container(
+        content=ft.Row([
+            ft.Column([
+                ft.Text("ရွှေအိုး", size=18, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                ft.Text("555 Mix & BD Board", size=12, color="#B8D8BA"),
+            ], spacing=2, expand=True),
+            ft.Column([ft.Text("user01", size=12, color="#CFE8D2"), balance_text], horizontal_alignment=ft.CrossAxisAlignment.END, spacing=2),
+            ft.OutlinedButton("Admin" if not is_admin_mode else "User", style=ft.ButtonStyle(color=ft.Colors.WHITE, side=ft.BorderSide(1, "#1B4332")), on_click=lambda e: toggle_admin()),
+        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        bgcolor="#1E6F50", padding=ft.padding.symmetric(horizontal=14, vertical=12),
+    )
+
+    nav_bar = ft.Container(
+        content=ft.Row([
+            ft.Container(ft.Text("မောင်း", color="#2ECC71", weight=ft.FontWeight.BOLD), padding=ft.padding.only(bottom=8), border=ft.border.only(bottom=ft.BorderSide(2, "#2ECC71"))),
+            ft.Text("BD", color="#8FA3B8"),
+            ft.Text("ကျွန်ုပ် Slip", color="#8FA3B8"),
+            ft.Text("စာရင်း", color="#8FA3B8"),
+        ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
+        bgcolor="#141D2B", padding=ft.padding.only(top=10),
+    )
+
+    bottom_bar = ft.Container(
+        content=ft.Column([
+            slip_details_col,
+            ft.Row([slip_count_text, ft.OutlinedButton("ရှင်းမည်", style=ft.ButtonStyle(color=ft.Colors.WHITE), on_click=lambda e: clear_all())], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.Row([
+                stake_input,
+                ft.ElevatedButton(
+                    content=ft.Text("မည်သေးပါ", weight=ft.FontWeight.BOLD),
+                    style=ft.ButtonStyle(bgcolor="#2C3E50", color=ft.Colors.WHITE, shape=ft.RoundedRectangleBorder(radius=8)),
+                    height=48, on_click=lambda e: place_bet(),
+                ),
+            ], spacing=10),
+            ft.Row([warning_text], alignment=ft.MainAxisAlignment.CENTER),
+        ], spacing=8, tight=True),
+        bgcolor="#111924", padding=12, border=ft.border.only(top=ft.BorderSide(1, "#1E6F50")),
+    )
+
+    page.add(ft.Column([header, nav_bar, ft.Container(content=match_list_col, padding=14, expand=True), bottom_bar], spacing=0, expand=True))
+    render_all()
+
+
+# ============================================================
+# ENTRYPOINT (APP_MODE: fastapi | flet | both)
+# ============================================================
+if __name__ == "__main__":
+    mode = os.getenv("APP_MODE", "fastapi").strip().lower()
+    if mode == "flet":
+        ft.app(target=flet_main)
+    elif mode == "both":
+        threading.Thread(target=lambda: ft.app(target=flet_main), daemon=True).start()
+        import uvicorn
+        uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    else:
+        import uvicorn
+        uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
