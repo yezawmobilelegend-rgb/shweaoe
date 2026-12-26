@@ -826,6 +826,9 @@ class LegItem(BaseModel):
     odds: float = 2.0
     outcome: str = "PENDING"
     pct: float = 0.0
+    hdp_text: Optional[str] = None
+    away_hdp_text: Optional[str] = None
+    ou_text: Optional[str] = None
 
 class PlaceSlipRequest(BaseModel):
     user_id: Optional[int] = None
@@ -1303,9 +1306,15 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             if errs:
                 raise HTTPException(status_code=400, detail=" | ".join(errs))
             for leg in legs_dict:
-                r = conn.execute("SELECT board_type FROM board_rows WHERE id = ?", (int(leg["row_id"]),)).fetchone()
+                r = conn.execute("SELECT board_type, hdp_text, away_hdp_text, ou_text FROM board_rows WHERE id = ?", (int(leg["row_id"]),)).fetchone()
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
+                if not leg.get("hdp_text"):
+                    leg["hdp_text"] = r["hdp_text"] or "-"
+                if not leg.get("away_hdp_text"):
+                    leg["away_hdp_text"] = r["away_hdp_text"] or "-"
+                if not leg.get("ou_text"):
+                    leg["ou_text"] = r["ou_text"] or "-"
             payout = yz_calc_mix_payout(stake, legs_dict)
             cashback_amt = round(stake * MIX_CASHBACK_RATE, 2)
             gross_amt, tax_amt, net_amt = payout["subtotal"], payout["tax"], payout["net"]
@@ -1317,6 +1326,12 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             row = conn.execute("SELECT * FROM board_rows WHERE id = ?", (int(leg["row_id"]),)).fetchone()
             if not row or (row["board_type"] or "").upper() != "BD":
                 raise HTTPException(status_code=400, detail="BD အတွက် BD ဇယားက ပွဲများသာ ရွေးပါ။")
+            if not leg.get("hdp_text"):
+                leg["hdp_text"] = row["hdp_text"] or "-"
+            if not leg.get("away_hdp_text"):
+                leg["away_hdp_text"] = row["away_hdp_text"] or "-"
+            if not leg.get("ou_text"):
+                leg["ou_text"] = row["ou_text"] or "-"
             board = conn.execute("SELECT * FROM boards WHERE board_type = 'BD'").fetchone()
             if (board and int(board["is_locked"]) == 1) or (row and int(row["slot_locked"]) == 1):
                 raise HTTPException(status_code=423, detail="ကြေး update ဖြစ်နေ၍ ခဏတာ တင်မရသေးပါ။")
