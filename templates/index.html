@@ -52,7 +52,7 @@ button.sm { padding:6px 12px; font-size:12px; }
 .tab {
   flex:1; padding:12px 8px; background:transparent; color:var(--muted);
   border-radius:0; border-bottom:2px solid transparent; font-weight:500;
-  white-space:nowrap;
+  white-space:nowrap; font-size:13px;
 }
 .tab.active { color:var(--green); border-bottom-color:var(--green); }
 
@@ -68,91 +68,29 @@ main { padding:12px; }
   border-left:3px solid var(--gold);
 }
 
-.row {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
-}
-.row.finished { opacity:.75; }
-.row.locked { opacity:.6; }
-
-.row-head {
-  display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;
-}
-.time { font-weight:700; color:var(--gold); font-size:14px; min-width:50px; }
-.teams { flex:1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-.teams .home,.teams .away { font-weight:600; }
-.teams .vs { color:var(--muted); font-size:11px; }
-
-.badges { display:flex; gap:4px; flex-wrap:wrap; }
-.badge { padding:2px 8px; border-radius:6px; font-size:11px; font-weight:600; }
-.badge.done { background:#374151; color:#d1d5db; }
-.badge.plus { background:#065f46; color:#6ee7b7; }
-.badge.minus { background:#7f1d1d; color:#fca5a5; }
-.badge.lock { background:#78350f; color:#fbbf24; }
-
-.row-body { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-@media (max-width:480px) { .row-body { grid-template-columns:1fr; } }
-
-.line-label { font-size:11px; color:var(--muted); margin-bottom:4px; font-weight:600; }
-.btn-group { display:flex; gap:6px; }
-.leg-btn {
-  flex:1; background:var(--card2); color:var(--text);
-  border:1px solid var(--border); padding:8px 6px; font-size:12px;
-  border-radius:8px; font-weight:500;
-}
-.leg-btn small { display:block; font-size:10px; color:var(--muted); }
-.leg-btn.selected { background:var(--green); color:#fff; border-color:var(--green); }
-.leg-btn.selected small { color:#d1fae5; }
-.leg-btn:disabled { opacity:.4; cursor:not-allowed; }
-
 .empty { text-align:center; padding:40px 20px; color:var(--muted); }
 
-/* Cart */
 .cart {
   position:fixed; bottom:0; left:0; right:0;
   background:var(--card); border-top:2px solid var(--green);
   padding:12px; z-index:200; box-shadow:0 -4px 20px rgba(0,0,0,.5);
   max-height:50vh; overflow-y:auto;
 }
-.cart-head {
-  display:flex; justify-content:space-between; align-items:center;
-  margin-bottom:8px; font-weight:600;
-}
+.cart-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-weight:600; }
 .cart-legs { display:flex; flex-direction:column; gap:4px; margin-bottom:10px; }
-.cart-leg {
-  display:flex; justify-content:space-between; align-items:center;
-  background:var(--card2); padding:6px 10px; border-radius:6px; font-size:12px;
-}
+.cart-leg { display:flex; justify-content:space-between; align-items:center; background:var(--card2); padding:6px 10px; border-radius:6px; font-size:12px; }
 .cart-leg .odds { color:var(--gold); font-weight:600; margin-left:auto; margin-right:8px; }
-.remove-leg {
-  background:var(--red); color:#fff; width:24px; height:24px;
-  padding:0; border-radius:50%; font-size:14px; line-height:1;
-}
+.remove-leg { background:var(--red); color:#fff; width:24px; height:24px; padding:0; border-radius:50%; font-size:14px; line-height:1; }
 .cart-actions { display:flex; gap:8px; }
-.cart-actions input {
-  flex:1; background:var(--card2); color:var(--text);
-  border:1px solid var(--border); padding:10px; border-radius:8px;
-  font-size:14px;
-}
+.cart-actions input { flex:1; background:var(--card2); color:var(--text); border:1px solid var(--border); padding:10px; border-radius:8px; font-size:14px; }
 .cart-actions button { flex:1; }
 .cashback-note { font-size:11px; color:var(--green); margin-top:6px; text-align:center; }
 .valid-hint { font-size:11px; color:var(--red); margin-top:6px; text-align:center; }
 
-/* Modal */
-.modal {
-  position:fixed; inset:0; background:rgba(0,0,0,.7);
-  display:flex; align-items:center; justify-content:center; z-index:1000;
-}
-.modal-content {
-  background:var(--card); padding:24px; border-radius:12px;
-  width:90%; max-width:360px; display:flex; flex-direction:column; gap:12px;
-}
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.7); display:flex; align-items:center; justify-content:center; z-index:1000; }
+.modal-content { background:var(--card); padding:24px; border-radius:12px; width:90%; max-width:360px; display:flex; flex-direction:column; gap:12px; }
 .modal-content h3 { color:var(--green); }
-.modal-content input {
-  background:var(--card2); color:var(--text);
-  border:1px solid var(--border); padding:10px;
-  border-radius:8px; font-size:14px;
-}
+.modal-content input { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:10px; border-radius:8px; font-size:14px; }
 
 .hidden { display:none !important; }
 
@@ -168,263 +106,79 @@ main { padding:12px; }
 .section-title { font-weight:700; font-size:16px; margin-bottom:12px; color:var(--gold); }
 .slips-list { display:flex; flex-direction:column; gap:10px; }
 
-.slip {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; border-left:3px solid var(--muted);
-}
+.slip { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; border-left:3px solid var(--muted); }
 .slip.win { border-left-color:var(--green); }
 .slip.lose { border-left-color:var(--red); }
 .slip.draw { border-left-color:var(--blue); }
 .slip.pending { border-left-color:var(--gold); }
 
-.slip-head {
-  display:flex; justify-content:space-between; margin-bottom:6px; font-weight:600;
-}
+.slip-head { display:flex; justify-content:space-between; margin-bottom:6px; font-weight:600; }
 .slip-status { padding:2px 8px; border-radius:6px; font-size:11px; }
 .slip-status.win { background:#065f46; color:#6ee7b7; }
 .slip-status.lose { background:#7f1d1d; color:#fca5a5; }
 .slip-status.draw { background:#1e3a8a; color:#93c5fd; }
 .slip-status.pending { background:#78350f; color:#fbbf24; }
 
-.slip-meta {
-  display:flex; gap:10px; font-size:12px; color:var(--muted);
-  margin-bottom:8px; flex-wrap:wrap;
-}
+.slip-meta { display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:8px; flex-wrap:wrap; }
 .slip-meta .cb { color:var(--green); font-weight:600; }
 
 .slip-legs { display:flex; flex-direction:column; gap:4px; margin-bottom:8px; }
-.leg-mini {
-  display:flex; justify-content:space-between; font-size:12px;
-  padding:4px 8px; background:var(--card2); border-radius:4px;
-}
+.leg-mini { display:flex; justify-content:space-between; font-size:12px; padding:4px 8px; background:var(--card2); border-radius:4px; }
 .mini-outcome { font-weight:600; font-size:11px; }
-.mini-outcome.win { color:#6ee7b7; }
-.mini-outcome.lose { color:#fca5a5; }
+.mini-outcome.win, .mini-outcome.plus_pct { color:#6ee7b7; }
+.mini-outcome.lose, .mini-outcome.minus_pct { color:#fca5a5; }
 .mini-outcome.pending { color:#fbbf24; }
-.mini-outcome.plus_pct { color:#6ee7b7; }
-.mini-outcome.minus_pct { color:#fca5a5; }
 .mini-outcome.draw { color:#93c5fd; }
 
 .payout-line { font-weight:700; font-size:15px; text-align:right; }
 .payout-line.plus { color:var(--green); }
 .payout-line.minus { color:var(--red); }
 .payout-line.draw { color:var(--blue); }
-
 .praise { font-size:12px; color:var(--gold); margin-top:6px; font-style:italic; }
 
 .stmt-list { display:flex; flex-direction:column; gap:12px; }
-.stmt-date {
-  background:var(--card); border-radius:10px; padding:12px;
-  border:1px solid var(--border);
-}
-.stmt-date-head {
-  display:flex; justify-content:space-between; font-weight:700;
-  margin-bottom:10px; color:var(--gold);
-}
+.stmt-date { background:var(--card); border-radius:10px; padding:12px; border:1px solid var(--border); }
+.stmt-date-head { display:flex; justify-content:space-between; font-weight:700; margin-bottom:10px; color:var(--gold); }
 .stmt-date-head .plus { color:var(--green); }
 .stmt-date-head .minus { color:var(--red); }
 .stmt-slips { display:flex; flex-direction:column; gap:8px; }
 
-.push-btn {
-  display:inline-block; margin-top:8px; font-size:11px;
-  padding:6px 10px; background:var(--card2); color:var(--muted);
-  border:1px solid var(--border); border-radius:6px;
-}
+.push-btn { display:inline-block; margin-top:8px; font-size:11px; padding:6px 10px; background:var(--card2); color:var(--muted); border:1px solid var(--border); border-radius:6px; }
 
+.board-table-wrap { background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; box-shadow:0 4px 18px rgba(0,0,0,.28); }
+.board-table-head { display:grid; grid-template-columns:58px 1fr 56px 24px; gap:8px; align-items:center; padding:10px 12px; background:linear-gradient(90deg,rgba(16,185,129,.18),rgba(245,158,11,.10)); border-bottom:1px solid var(--border); font-size:11px; font-weight:700; color:var(--gold); }
+.board-table-head .col-ou { text-align:center; }
 
-/* === Clean Table / Expandable Board UI === */
-.board-table-wrap {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 4px 18px rgba(0,0,0,.28);
-}
-.board-table-head {
-  display: grid;
-  grid-template-columns: 58px 1fr 56px 24px;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 12px;
-  background: linear-gradient(90deg, rgba(16,185,129,.18), rgba(245,158,11,.10));
-  border-bottom: 1px solid var(--border);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--gold);
-  letter-spacing: .2px;
-}
-.board-table-head .col-ou { text-align: center; }
+.match-card { border-bottom:1px solid var(--border); background:var(--card); transition:background .15s; }
+.match-card:last-child { border-bottom:none; }
+.match-card.selected-row { background:rgba(16,185,129,.08); }
+.match-card.locked-row { opacity:.65; }
 
-.match-card {
-  border-bottom: 1px solid var(--border);
-  background: var(--card);
-  transition: background .15s;
-}
-.match-card:last-child { border-bottom: none; }
-.match-card.selected-row { background: rgba(16,185,129,.08); }
-.match-card.locked-row { opacity: .65; }
+.match-summary { display:grid; grid-template-columns:58px 1fr 56px 24px; gap:8px; align-items:center; padding:12px; cursor:pointer; user-select:none; }
+.match-time { font-size:12px; font-weight:700; color:var(--gold); background:rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.25); border-radius:6px; padding:3px 6px; text-align:center; white-space:nowrap; }
+.match-teams { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.team-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:13.5px; font-weight:600; color:var(--text); }
+.vs-sep { font-size:11px; font-weight:600; color:var(--muted); }
+.line-tag { display:inline-block; font-size:11px; font-weight:700; color:#60a5fa; background:rgba(59,130,246,.14); border:1px solid rgba(59,130,246,.32); border-radius:5px; padding:1px 5px; line-height:1.3; }
+.ou-pill { font-size:12px; font-weight:700; color:var(--gold); background:rgba(245,158,11,.12); border:1px solid rgba(245,158,11,.28); border-radius:6px; padding:3px 6px; text-align:center; white-space:nowrap; }
+.ou-pill.empty { color:var(--muted); background:transparent; border-color:transparent; }
+.match-chevron { text-align:center; font-size:13px; color:var(--muted); }
+.match-card:not(.compact) .match-chevron { color:var(--green); }
+.pick-badge-row { display:flex; gap:6px; align-items:center; margin-top:2px; }
+.pick-badge { font-size:10px; font-weight:700; color:#fff; background:var(--green-dark); padding:1px 6px; border-radius:99px; }
+.lock-badge { font-size:10px; font-weight:700; color:#fbbf24; background:rgba(120,53,15,.65); padding:1px 6px; border-radius:99px; }
 
-.match-summary {
-  display: grid;
-  grid-template-columns: 58px 1fr 56px 24px;
-  gap: 8px;
-  align-items: center;
-  padding: 12px 12px;
-  cursor: pointer;
-  user-select: none;
-}
-.match-summary:active { background: rgba(255,255,255,.04); }
-
-.match-time {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--gold);
-  background: rgba(245,158,11,.12);
-  border: 1px solid rgba(245,158,11,.25);
-  border-radius: 6px;
-  padding: 3px 6px;
-  text-align: center;
-  white-space: nowrap;
-}
-.match-teams {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.team-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-.vs-sep {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.line-tag {
-  display: inline-block;
-  font-size: 11px;
-  font-weight: 700;
-  color: #60a5fa;
-  background: rgba(59,130,246,.14);
-  border: 1px solid rgba(59,130,246,.32);
-  border-radius: 5px;
-  padding: 1px 5px;
-  line-height: 1.3;
-}
-.ou-pill {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--gold);
-  background: rgba(245,158,11,.12);
-  border: 1px solid rgba(245,158,11,.28);
-  border-radius: 6px;
-  padding: 3px 6px;
-  text-align: center;
-  white-space: nowrap;
-}
-.ou-pill.empty {
-  color: var(--muted);
-  background: transparent;
-  border-color: transparent;
-}
-.match-chevron {
-  text-align: center;
-  font-size: 13px;
-  color: var(--muted);
-  transition: transform .18s;
-}
-.match-card:not(.compact) .match-chevron {
-  color: var(--green);
-}
-.pick-badge-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin-top: 2px;
-}
-.pick-badge {
-  font-size: 10px;
-  font-weight: 700;
-  color: #fff;
-  background: var(--green-dark);
-  padding: 1px 6px;
-  border-radius: 99px;
-}
-.lock-badge {
-  font-size: 10px;
-  font-weight: 700;
-  color: #fbbf24;
-  background: rgba(120,53,15,.65);
-  padding: 1px 6px;
-  border-radius: 99px;
-}
-
-.match-card.compact .match-body { display: none; }
-.match-body {
-  padding: 10px 12px 12px;
-  background: rgba(0,0,0,.22);
-  border-top: 1px dashed var(--border);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-@media (max-width: 460px) {
-  .match-body { grid-template-columns: 1fr; }
-}
-.market-block {
-  background: var(--card2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px;
-}
-.market-head {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
-  margin-bottom: 6px;
-  display: flex;
-  justify-content: space-between;
-}
-.btn-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.leg-btn {
-  background: #0f172a;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 6px;
-  font-size: 12px;
-  font-weight: 600;
-  text-align: center;
-  line-height: 1.35;
-}
-.leg-btn .odds {
-  display: inline-block;
-  margin-top: 2px;
-  font-size: 10px;
-  color: var(--gold);
-  font-weight: 700;
-}
-.leg-btn.selected {
-  background: var(--green);
-  border-color: var(--green);
-  color: #fff;
-}
-.leg-btn.selected .odds { color: #ecfdf5; }
-.leg-btn.disabled, .leg-btn:disabled {
-  opacity: .35;
-  cursor: not-allowed;
-}
-
+.match-card.compact .match-body { display:none; }
+.match-body { padding:10px 12px 12px; background:rgba(0,0,0,.22); border-top:1px dashed var(--border); display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+@media (max-width:460px) { .match-body { grid-template-columns:1fr; } }
+.market-block { background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:8px; }
+.market-head { font-size:11px; font-weight:700; color:var(--muted); margin-bottom:6px; display:flex; justify-content:space-between; }
+.btn-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.leg-btn { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 6px; font-size:12px; font-weight:600; text-align:center; line-height:1.35; }
+.leg-btn .odds { display:inline-block; margin-top:2px; font-size:10px; color:var(--gold); font-weight:700; }
+.leg-btn.selected { background:var(--green); border-color:var(--green); color:#fff; }
+.leg-btn.selected .odds { color:#ecfdf5; }
+.leg-btn.disabled, .leg-btn:disabled { opacity:.35; cursor:not-allowed; }
 </style>
 </head>
 <body>
@@ -445,6 +199,7 @@ main { padding:12px; }
   <button class="tab" data-tab="bd">BD</button>
   <button class="tab" data-tab="slips">ကျွန်ုပ် Slip</button>
   <button class="tab" data-tab="stmt">စာရင်း</button>
+  <button class="tab" data-tab="scores">Goal Score</button>
 </nav>
 
 <main>
@@ -471,6 +226,10 @@ main { padding:12px; }
     <div class="section-title">စာရင်းချုပ်</div>
     <div id="stmtDates" class="stmt-list"></div>
   </section>
+  <section id="tab-scores" class="panel">
+    <div class="section-title">Goal Score မှတ်တမ်း (၇ ရက်)</div>
+    <div id="goalScoreLogs" class="stmt-list"></div>
+  </section>
 </main>
 
 <div id="cart" class="cart hidden">
@@ -480,8 +239,7 @@ main { padding:12px; }
   </div>
   <div id="cartLegs" class="cart-legs"></div>
   <div class="cart-actions">
-    <input id="stakeInput" type="number" min="1" max="100000"
-      placeholder="လောင်းကြေး (MMK)" inputmode="numeric">
+    <input id="stakeInput" type="number" min="1" max="100000" placeholder="လောင်းကြေး (MMK)" inputmode="numeric">
     <button id="placeBtn" class="primary">Slip တင်မည်</button>
   </div>
   <div id="cashbackNote" class="cashback-note"></div>
@@ -511,6 +269,9 @@ let cart = [];
 let bdLeg = null;
 let currentTab = 'mix';
 let sse = null;
+const expandedRows = new Set();
+let mixMap = {};
+let boardLocked = { MIX: false, BD: false };
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -569,10 +330,6 @@ async function loadBoard(type) {
   } catch (e) { console.error(e); }
 }
 
-const expandedRows = new Set();
-let mixMap = {};
-let boardLocked = { MIX: false, BD: false };
-
 function syncBoardLocks() {
   boardLocked = {
     MIX: !!(boardData.MIX.meta && Number(boardData.MIX.meta.is_locked) === 1),
@@ -615,8 +372,7 @@ function mixRowHTML(r) {
   const homeLine = fmtLine(r.hdp_text);
   const awayLine = fmtLine(r.away_hdp_text);
   const ouLine = fmtLine(r.ou_text);
-  const isHomeEmpty = !homeLine;
-  const isAwayEmpty = !awayLine;
+  const hasAnyHdp = !!(homeLine || awayLine);
   const isOuEmpty = !ouLine;
   const cur = mixMap[id];
   const sel = (m, p) => cur && cur.market === m && cur.pick === p;
@@ -650,16 +406,16 @@ function mixRowHTML(r) {
         <div class="market-block">
           <div class="market-head"><span>ဘော်ဒီ / HDP</span></div>
           <div class="btn-grid">
-            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${(locked||isHomeEmpty)?'disabled':''}"
+            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${(locked||!hasAnyHdp)?'disabled':''}"
               data-row="${r.id}" data-market="HDP" data-pick="HOME"
               data-label="${esc(r.home)}${homeLine?' '+esc(homeLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
-              ${(locked||isHomeEmpty)?'disabled':''}>
+              ${(locked||!hasAnyHdp)?'disabled':''}>
               အိမ်${homeLine?' '+esc(homeLine):''}
             </button>
-            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${(locked||isAwayEmpty)?'disabled':''}"
+            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${(locked||!hasAnyHdp)?'disabled':''}"
               data-row="${r.id}" data-market="HDP" data-pick="AWAY"
               data-label="${esc(r.away)}${awayLine?' '+esc(awayLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
-              ${(locked||isAwayEmpty)?'disabled':''}>
+              ${(locked||!hasAnyHdp)?'disabled':''}>
               ဧည့်${awayLine?' '+esc(awayLine):''}
             </button>
           </div>
@@ -669,13 +425,13 @@ function mixRowHTML(r) {
           <div class="btn-grid">
             <button class="leg-btn ${sel('OU','OVER')?'selected':''} ${(locked||isOuEmpty)?'disabled':''}"
               data-row="${r.id}" data-market="OU" data-pick="OVER"
-              data-label="Over${ouLine?' '+esc(ouLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
+              data-label="${esc(r.home)} Over${ouLine?' '+esc(ouLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
               ${(locked||isOuEmpty)?'disabled':''}>
               Over${ouLine?' '+esc(ouLine):''}
             </button>
             <button class="leg-btn ${sel('OU','UNDER')?'selected':''} ${(locked||isOuEmpty)?'disabled':''}"
               data-row="${r.id}" data-market="OU" data-pick="UNDER"
-              data-label="Under${ouLine?' '+esc(ouLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
+              data-label="${esc(r.home)} Under${ouLine?' '+esc(ouLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
               ${(locked||isOuEmpty)?'disabled':''}>
               Under${ouLine?' '+esc(ouLine):''}
             </button>
@@ -707,11 +463,8 @@ function toggleMixLeg(ds) {
   const sameRowIdx = cart.findIndex(l => l.row_id === id);
   if (sameRowIdx >= 0) {
     const cur = cart[sameRowIdx];
-    if (cur.market === market && cur.pick === pick) {
-      cart.splice(sameRowIdx, 1);
-    } else {
-      cart[sameRowIdx] = makeLeg(ds);
-    }
+    if (cur.market === market && cur.pick === pick) cart.splice(sameRowIdx, 1);
+    else cart[sameRowIdx] = makeLeg(ds);
   } else {
     if (cart.length >= 7) { toast('အများဆုံး ၇ သင်း ရွေးနိုင်သည်', 'error'); return; }
     cart.push(makeLeg(ds));
@@ -740,8 +493,7 @@ function bdRowHTML(r) {
   const homeLine = fmtLine(r.hdp_text);
   const awayLine = fmtLine(r.away_hdp_text);
   const ouLine = fmtLine(r.ou_text);
-  const isHomeEmpty = !homeLine;
-  const isAwayEmpty = !awayLine;
+  const hasAnyHdp = !!(homeLine || awayLine);
   const isOuEmpty = !ouLine;
   const locked = boardLocked.BD || Number(r.slot_locked) === 1;
   const cur = (bdLeg && bdLeg.row_id === id) ? bdLeg : null;
@@ -775,18 +527,18 @@ function bdRowHTML(r) {
         <div class="market-block">
           <div class="market-head"><span>ဘော်ဒီ / HDP</span></div>
           <div class="btn-grid">
-            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${(locked||isHomeEmpty)?'disabled':''}"
+            <button class="leg-btn ${sel('HDP','HOME')?'selected':''} ${(locked||!hasAnyHdp)?'disabled':''}"
               data-row="${r.id}" data-market="HDP" data-pick="HOME"
               data-label="${esc(r.home)}${homeLine?' '+esc(homeLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
               data-odds="${Number(r.home_odds||1.9).toFixed(2)}"
-              ${(locked||isHomeEmpty)?'disabled':''}>
+              ${(locked||!hasAnyHdp)?'disabled':''}>
               အိမ်${homeLine?' '+esc(homeLine):''}<br><span class="odds">${Number(r.home_odds||1.9).toFixed(2)}</span>
             </button>
-            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${(locked||isAwayEmpty)?'disabled':''}"
+            <button class="leg-btn ${sel('HDP','AWAY')?'selected':''} ${(locked||!hasAnyHdp)?'disabled':''}"
               data-row="${r.id}" data-market="HDP" data-pick="AWAY"
               data-label="${esc(r.away)}${awayLine?' '+esc(awayLine):''}" data-hdp="${esc(homeLine||'-')}" data-ahdp="${esc(awayLine||'-')}" data-ou="${esc(ouLine||'-')}"
               data-odds="${Number(r.away_odds||1.9).toFixed(2)}"
-              ${(locked||isAwayEmpty)?'disabled':''}>
+              ${(locked||!hasAnyHdp)?'disabled':''}>
               ဧည့်${awayLine?' '+esc(awayLine):''}<br><span class="odds">${Number(r.away_odds||1.9).toFixed(2)}</span>
             </button>
           </div>
@@ -855,8 +607,7 @@ function renderCart() {
     $('validHint').textContent = valid ? '' : (cart.length < 3 ? 'အနည်းဆုံး ၃ သင်း ရွေးပါ' :
       (cart.length > 7 ? 'အများဆုံး ၇ သင်း' : 'HDP အနည်းဆုံး ၁ သင်း ပါရမည်'));
     const stake = parseFloat($('stakeInput').value || 0);
-    $('cashbackNote').textContent = stake > 0
-      ? `Cashback 5% = ${fmt(stake * 0.05)} Ks (ချက်ချင်းထည့်မည်)` : '';
+    $('cashbackNote').textContent = stake > 0 ? `Cashback 5% = ${fmt(stake * 0.05)} Ks (ချက်ချင်းထည့်မည်)` : '';
   } else if (currentTab === 'bd') {
     $('cart').classList.remove('hidden');
     $('cartCount').textContent = bdLeg ? '1/1' : '0/1';
@@ -889,10 +640,7 @@ async function placeSlip() {
 
   $('placeBtn').disabled = true;
   try {
-    const res = await api('/api/slips', {
-      method: 'POST',
-      body: JSON.stringify({ mode, stake, legs }),
-    });
+    const res = await api('/api/slips', { method: 'POST', body: JSON.stringify({ mode, stake, legs }) });
     const cb = res.cashback_amount > 0 ? ` · Cashback ${fmt(res.cashback_amount)} Ks` : '';
     toast(`Slip #${res.slip_id} တင်ပြီးပါပြီ${cb}`, 'success');
     if (currentTab === 'mix') cart = []; else bdLeg = null;
@@ -900,63 +648,50 @@ async function placeSlip() {
     await loadUser();
     await loadBoard(currentTab === 'mix' ? 'MIX' : 'BD');
     renderCart();
-  } catch (e) {
-    toast(e.message || 'တင်မရပါ', 'error');
-  } finally {
-    renderCart();
-  }
+  } catch (e) { toast(e.message || 'တင်မရပါ', 'error'); }
+  finally { renderCart(); }
 }
 
 function slipHTML(s) {
   const status = (s.status || 'PENDING').toUpperCase();
-  const cls = {PENDING:'pending', WIN:'win', WIN_PCT:'win', LOSE:'lose',
-    LOSE_PCT:'lose', DRAW:'draw', MINUS_PCT:'lose'}[status] || 'pending';
+  const cls = {PENDING:'pending', WIN:'win', WIN_PCT:'win', LOSE:'lose', LOSE_PCT:'lose', DRAW:'draw', MINUS_PCT:'lose'}[status] || 'pending';
   const legsHTML = (s.legs || []).map(l => {
     const snapLine = (l.market === 'OU')
       ? fmtLine(l.ou_text)
       : (l.pick === 'AWAY' ? (fmtLine(l.away_hdp_text) || fmtLine(l.hdp_text)) : fmtLine(l.hdp_text));
     const lineTag = snapLine ? ` <span class="line-tag">${esc(snapLine)}</span>` : '';
     return `
-    <div class="leg-mini">
-      <span>${esc(l.label || '')}${lineTag}</span>
-      <span class="mini-outcome ${(l.outcome || 'pending').toLowerCase()}">${l.outcome || 'PENDING'}</span>
-    </div>`;
+      <div class="leg-mini">
+        <span>${esc(l.label || '')}${lineTag}</span>
+        <span class="mini-outcome ${(l.outcome || 'pending').toLowerCase()}">${l.outcome || 'PENDING'}</span>
+      </div>`;
   }).join('');
   let payout = '';
-  if (status === 'WIN' || status === 'WIN_PCT')
-    payout = `<div class="payout-line plus">+${fmt(s.net_payout)} Ks</div>`;
-  else if (status === 'LOSE')
-    payout = `<div class="payout-line minus">-${fmt(s.stake)} Ks</div>`;
-  else if (status === 'LOSE_PCT')
-    payout = `<div class="payout-line minus">-${fmt(s.stake - s.net_payout)} Ks</div>`;
-  else if (status === 'DRAW')
-    payout = `<div class="payout-line draw">= ${fmt(s.stake)} Ks</div>`;
+  if (status === 'WIN' || status === 'WIN_PCT') payout = `<div class="payout-line plus">+${fmt(s.net_payout)} Ks</div>`;
+  else if (status === 'LOSE') payout = `<div class="payout-line minus">-${fmt(s.stake)} Ks</div>`;
+  else if (status === 'LOSE_PCT') payout = `<div class="payout-line minus">-${fmt(s.stake - s.net_payout)} Ks</div>`;
+  else if (status === 'DRAW') payout = `<div class="payout-line draw">= ${fmt(s.stake)} Ks</div>`;
 
   return `
-  <div class="slip ${cls}">
-    <div class="slip-head">
-      <span>#${s.id} · ${s.slip_type}</span>
-      <span class="slip-status ${cls}">${status}</span>
-    </div>
-    <div class="slip-meta">
-      <span>Stake ${fmt(s.stake)}</span>
-      ${s.bonus_amount > 0 ? `<span class="cb">Cashback ${fmt(s.bonus_amount)}</span>` : ''}
-      <span>${s.created_at || ''}</span>
-    </div>
-    <div class="slip-legs">${legsHTML}</div>
-    ${payout}
-    ${s.praise_text ? `<div class="praise">${s.praise_text}</div>` : ''}
-  </div>`;
+    <div class="slip ${cls}">
+      <div class="slip-head"><span>#${s.id} · ${s.slip_type}</span><span class="slip-status ${cls}">${status}</span></div>
+      <div class="slip-meta">
+        <span>Stake ${fmt(s.stake)}</span>
+        ${s.bonus_amount > 0 ? `<span class="cb">Cashback ${fmt(s.bonus_amount)}</span>` : ''}
+        <span>${s.created_at || ''}</span>
+      </div>
+      <div class="slip-legs">${legsHTML}</div>
+      ${payout}
+      ${s.praise_text ? `<div class="praise">${s.praise_text}</div>` : ''}
+    </div>`;
 }
 
 async function loadSlips() {
   if (!currentUser) { $('mySlips').innerHTML = '<div class="empty">Login လုပ်ပါ</div>'; return; }
   try {
     const slips = await api('/api/slips');
-    $('mySlips').innerHTML = slips.length
-      ? slips.map(slipHTML).join('')
-      : '<div class="empty">Slip မရှိသေးပါ</div>';
-  } catch (e) { $('mySlips').innerHTML = '<div class="empty">Error</div>'; }
+    $('mySlips').innerHTML = slips.length ? slips.map(slipHTML).join('') : '<div class="empty">Slip မရှိသေးပါ</div>';
+  } catch { $('mySlips').innerHTML = '<div class="empty">Error</div>'; }
 }
 
 async function loadStatements() {
@@ -968,15 +703,38 @@ async function loadStatements() {
       const net = d.plus_total - d.minus_total;
       const cls = net > 0 ? 'plus' : net < 0 ? 'minus' : '';
       return `
+        <div class="stmt-date">
+          <div class="stmt-date-head"><span>${d.date}</span><span class="${cls}">${net >= 0 ? '+' : ''}${fmt(net)} Ks</span></div>
+          <div class="stmt-slips">${d.slips.map(slipHTML).join('')}</div>
+        </div>`;
+    }).join('') : '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>';
+  } catch { $('stmtDates').innerHTML = '<div class="empty">Error</div>'; }
+}
+
+async function loadGoalScoreLogs() {
+  try {
+    const logs = await api('/api/goal-score-history');
+    if (!logs.length) {
+      $('goalScoreLogs').innerHTML = '<div class="empty">Goal Score မှတ်တမ်း မရှိသေးပါ</div>';
+      return;
+    }
+    $('goalScoreLogs').innerHTML = logs.map(log => `
       <div class="stmt-date">
         <div class="stmt-date-head">
-          <span>${d.date}</span>
-          <span class="${cls}">${net >= 0 ? '+' : ''}${fmt(net)} Ks</span>
+          <span>${esc(log.board_date)} (${esc(log.board_type)})</span>
+          <span>${Number(log.is_completed) === 1 ? '✅ FT Completed' : '⏳ Ongoing'}</span>
         </div>
-        <div class="stmt-slips">${d.slips.map(slipHTML).join('')}</div>
-      </div>`;
-    }).join('') : '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>';
-  } catch (e) { $('stmtDates').innerHTML = '<div class="empty">Error</div>'; }
+        <div class="stmt-slips">
+          ${(log.matches || []).map(m => `
+            <div class="leg-mini">
+              <span><b>${esc(m.time_text || '-')}</b> · ${esc(m.home)} vs ${esc(m.away)}</span>
+              <span style="color:var(--green);font-weight:700">${m.is_finished ? `${m.home_score}-${m.away_score} (FT)` : 'Pending'}</span>
+            </div>`).join('')}
+        </div>
+      </div>`).join('');
+  } catch {
+    $('goalScoreLogs').innerHTML = '<div class="empty">Error</div>';
+  }
 }
 
 function switchTab(tab) {
@@ -987,6 +745,7 @@ function switchTab(tab) {
   else $('cart').classList.add('hidden');
   if (tab === 'slips') loadSlips();
   if (tab === 'stmt') loadStatements();
+  if (tab === 'scores') loadGoalScoreLogs();
 }
 
 async function doLogin() {
@@ -994,10 +753,7 @@ async function doLogin() {
   const p = $('loginPass').value;
   if (!u || !p) { toast('Username/Password ထည့်ပါ', 'error'); return; }
   try {
-    const res = await api('/api/users/login', {
-      method: 'POST',
-      body: JSON.stringify({ username: u, password: p }),
-    });
+    const res = await api('/api/users/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }) });
     currentUser = res;
     $('loginModal').classList.add('hidden');
     $('loginUser').value = ''; $('loginPass').value = '';
@@ -1015,9 +771,7 @@ function urlB64ToU8(b64) {
 }
 
 async function enablePush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    toast('Push မထောက်ပံ့ပါ', 'error'); return;
-  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) { toast('Push မထောက်ပံ့ပါ', 'error'); return; }
   try {
     const reg = await navigator.serviceWorker.ready;
     const perm = await Notification.requestPermission();
@@ -1025,19 +779,11 @@ async function enablePush() {
     const resp = await fetch('/api/push/vapid-public');
     const pub = (await resp.text()).trim();
     if (!pub) { toast('VAPID key မရှိပါ', 'error'); return; }
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlB64ToU8(pub),
-    });
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(pub) });
     const sj = sub.toJSON();
-    await api('/api/push/subscribe', {
-      method: 'POST',
-      body: JSON.stringify({ endpoint: sj.endpoint, keys: sj.keys }),
-    });
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ endpoint: sj.endpoint, keys: sj.keys }) });
     toast('🔔 Notification ဖွင့်ပြီးပါပြီ', 'success');
-  } catch (e) {
-    toast('Push error: ' + (e.message || 'unknown'), 'error');
-  }
+  } catch (e) { toast('Push error: ' + (e.message || 'unknown'), 'error'); }
 }
 
 function connectSSE() {
@@ -1045,6 +791,7 @@ function connectSSE() {
   sse = new EventSource('/api/events');
   sse.addEventListener('board_updated', () => {
     loadBoard('MIX'); loadBoard('BD');
+    if (currentTab === 'scores') loadGoalScoreLogs();
   });
   sse.addEventListener('slip_settled', () => {
     if (currentTab === 'slips') loadSlips();
@@ -1062,9 +809,7 @@ async function init() {
   await loadUser();
   await Promise.all([loadBoard('MIX'), loadBoard('BD')]);
   connectSSE();
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 document.addEventListener('DOMContentLoaded', () => {
