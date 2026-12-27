@@ -491,9 +491,19 @@ async def _fetch_api_fixtures(api_url: str, api_key: str,
         url = f"{url}{sep}league={league_id}"
 
     headers = {"x-apisports-key": api_key.strip()} if api_key else {}
+    timeout = httpx.Timeout(connect=6.0, read=12.0, write=6.0, pool=6.0)
+    started = time.monotonic()
+
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(url, headers=headers)
+    except httpx.TimeoutException as e:
+        elapsed = time.monotonic() - started
+        kind = type(e).__name__
+        raise HTTPException(
+            status_code=504,
+            detail=f"Football API {kind} ({elapsed:.1f}s) — ချိတ်ဆက်မှု/အဖြေပြန်မှု ကြာနေပါသည်။",
+        )
     except httpx.HTTPError as e:
         raise HTTPException(
             status_code=502,
