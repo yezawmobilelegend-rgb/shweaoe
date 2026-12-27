@@ -424,7 +424,7 @@ def validate_mix_legs(legs: list, rules_text: str = "") -> list:
 
 
 # ============================================================
-# API FIXTURE HELPERS (FIXED TIMEOUT + RETRY + PARAMS)
+# API FIXTURE HELPERS (FAST FAIL <= 12s + RAPIDAPI SUPPORT)
 # ============================================================
 def normalize_fixture(fx: dict) -> dict:
     if isinstance(fx.get("fixture"), dict):
@@ -481,18 +481,16 @@ async def _fetch_api_fixtures(
     date: Optional[str] = None,
     league_id: Optional[str] = None,
 ) -> list:
-    """
-    Fetch fixtures from Football API with proper timeout, retries, and parameters.
-    """
     base = (api_url or "").strip().rstrip("/")
     if not base:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
     if not base.startswith(("http://", "https://")):
         base = f"https://{base}"
 
+    # Endpoint အလိုအလျောက် ဖြည့်ခြင်း
     if "api-sports.io" in base and "/fixtures" not in base:
         base = f"{base}/fixtures"
-    elif not base.endswith("/fixtures") and "api-sports.io" not in base:
+    elif "rapidapi.com" in base and "/fixtures" not in base:
         base = f"{base}/fixtures"
 
     params = {}
@@ -500,66 +498,69 @@ async def _fetch_api_fixtures(
         params["date"] = date
     if league_id:
         params["league"] = league_id
-    params["timezone"] = "Asia/Yangon"
+    if "api-sports.io" in base:
+        params["timezone"] = "Asia/Yangon"
 
     headers = {
         "Accept": "application/json",
         "User-Agent": "ShweOe-Board/1.0",
     }
     if api_key:
-        headers["x-apisports-key"] = api_key.strip()
+        key_clean = api_key.strip()
+        if "rapidapi.com" in base:
+            host = base.split("://", 1)[-1].split("/", 1)[0]
+            headers["X-RapidAPI-Key"] = key_clean
+            headers["X-RapidAPI-Host"] = host
+        else:
+            headers["x-apisports-key"] = key_clean
 
-    max_retries = 2
-    last_error = None
+    # အများဆုံး ၁၂ စက္ကန့်သာ စောင့်မည် (Render 502 Bad Gateway မတက်စေရန်)
+    timeout = httpx.Timeout(connect=5.0, read=12.0, write=5.0, pool=5.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+            resp = await client.get(base, params=params, headers=headers)
+    except httpx.ConnectTimeout:
+        raise HTTPException(
+            status_code=504,
+            detail=f"API ချိတ်ဆက်ရန် ၅ စက္ကန့်အတွင်း မရောက်နိုင်ပါ။ URL မှန်မမှန် စစ်ပါ: {base}",
+        )
+    except httpx.ReadTimeout:
+        raise HTTPException(
+            status_code=504,
+            detail="Football API ဆီမှ အဖြေပြန်လာရန် ၁၂ စက္ကန့်ထက် ကြာနေပါသည်။ ခဏနေမှ ပြန်စမ်းပါ။",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"API ချိတ်ဆက်မှု မအောင်မြင်ပါ: {type(e).__name__}: {str(e)[:200]}",
+        )
 
-    for attempt in range(max_retries + 1):
-        try:
-            timeout = httpx.Timeout(
-                connect=15.0,
-                read=60.0,
-                write=15.0,
-                pool=15.0,
-            )
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.get(base, params=params, headers=headers)
-        except httpx.TimeoutException as e:
-            last_error = f"Timeout: {e}"
-            if attempt < max_retries:
-                await asyncio.sleep(2 ** attempt)
-                continue
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=resp.status_code,
+            detail=f"API HTTP {resp.status_code}: {resp.text[:300]}",
+        )
+
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail=f"API JSON မမှန်ပါ: {resp.text[:200]}",
+        )
+
+    if isinstance(data, dict) and data.get("errors"):
+        err_val = data.get("errors")
+        if err_val and not isinstance(err_val, list):
             raise HTTPException(
-                status_code=504,
-                detail=f"Football API ဆာဗာ တုံ့ပြန်မှု နှေးကွေးနေပါသည် (Timeout after {max_retries+1} attempts): {last_error}",
-            )
-        except httpx.HTTPError as e:
-            last_error = f"{type(e).__name__}: {e}"
-            if attempt < max_retries:
-                await asyncio.sleep(2 ** attempt)
-                continue
-            raise HTTPException(
-                status_code=502,
-                detail=f"API ချိတ်ဆက်မှု မအောင်မြင်ပါ: {last_error}",
+                status_code=400,
+                detail=f"Football API error: {json.dumps(err_val, ensure_ascii=False)}",
             )
 
-        if resp.status_code >= 400:
-            detail = f"API HTTP {resp.status_code}: {resp.text[:300]}"
-            raise HTTPException(status_code=resp.status_code, detail=detail)
-
-        try:
-            data = resp.json()
-        except Exception:
-            raise HTTPException(status_code=502, detail=f"API JSON မမှန်ပါ: {resp.text[:200]}")
-
-        if isinstance(data, dict) and data.get("errors"):
-            err_txt = json.dumps(data["errors"], ensure_ascii=False)
-            raise HTTPException(status_code=400, detail=f"Football API error: {err_txt}")
-
-        raw = data.get("response") or data.get("fixtures") or data if isinstance(data, dict) else data
-        if not isinstance(raw, list):
-            raise HTTPException(status_code=400, detail="API response format မကိုက်ညီပါ။")
-        return raw
-
-    raise HTTPException(status_code=500, detail=f"API request failed after retries: {last_error}")
+    raw = data.get("response") or data.get("fixtures") or data if isinstance(data, dict) else data
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=400, detail="API response format မကိုက်ညီပါ။")
+    return raw
 
 
 # ============================================================
@@ -2091,7 +2092,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
 
 
 # ============================================================
-# ADMIN TEST API ENDPOINT (NEW)
+# ADMIN TEST & DIAGNOSE API ENDPOINTS
 # ============================================================
 @app.get("/api/admin/test-football-api")
 async def api_test_football_api(_: None = Depends(require_admin)):
@@ -2111,6 +2112,58 @@ async def api_test_football_api(_: None = Depends(require_admin)):
         }
     except HTTPException as e:
         return {"ok": False, "message": e.detail, "status_code": e.status_code}
+
+
+@app.get("/api/admin/api-diagnose")
+async def api_diagnose_football(_: None = Depends(require_admin)):
+    with get_conn() as conn:
+        cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
+    api_url = (cfg.get("football_api_url") or "").strip()
+    api_key = (cfg.get("football_api_key") or "").strip()
+
+    base = api_url.rstrip("/")
+    if not base:
+        return {"ok": False, "error": "Football API URL is empty in Settings"}
+    if not base.startswith(("http://", "https://")):
+        base = f"https://{base}"
+    if "api-sports.io" in base and "/fixtures" not in base:
+        base = f"{base}/fixtures"
+    elif "rapidapi.com" in base and "/fixtures" not in base:
+        base = f"{base}/fixtures"
+
+    headers = {"Accept": "application/json", "User-Agent": "ShweOe-Board/1.0"}
+    if api_key:
+        if "rapidapi.com" in base:
+            host = base.split("://", 1)[-1].split("/", 1)[0]
+            headers["X-RapidAPI-Key"] = api_key
+            headers["X-RapidAPI-Host"] = host
+        else:
+            headers["x-apisports-key"] = api_key
+
+    t0 = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0), follow_redirects=True) as client:
+            r = await client.get(base, params={"date": datetime.now().strftime("%Y-%m-%d")}, headers=headers)
+        elapsed = round(time.time() - t0, 2)
+        return {
+            "ok": r.status_code < 400,
+            "url_used": base,
+            "api_key_set": bool(api_key),
+            "api_key_length": len(api_key),
+            "status_code": r.status_code,
+            "elapsed_seconds": elapsed,
+            "response_preview": r.text[:500],
+        }
+    except Exception as e:
+        elapsed = round(time.time() - t0, 2)
+        return {
+            "ok": False,
+            "url_used": base,
+            "api_key_set": bool(api_key),
+            "elapsed_seconds": elapsed,
+            "error_type": type(e).__name__,
+            "error": str(e)[:300],
+        }
 
 
 # ============================================================
@@ -2150,7 +2203,7 @@ def flet_main(page: ft.Page):
     active_tab_index = 0
     is_admin_mode = False
 
-    # Dynamic Match List (Hardcode မဟုတ်ဘဲ Admin/DB မှ ထည့်သွင်းနိုင်သည်)
+    # Dynamic Match List
     matches: List[MatchItem] = [
         MatchItem(
             match_id="M1",
@@ -2242,7 +2295,7 @@ def flet_main(page: ft.Page):
         render_all()
 
     def place_bet():
-        # FIX: nonlocal declaration must be at the very top of the function
+        # FIX: nonlocal declaration at the very top of the function
         nonlocal balance
 
         if len(selections) < 3:
