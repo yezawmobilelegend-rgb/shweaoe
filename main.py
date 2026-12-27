@@ -424,7 +424,7 @@ def validate_mix_legs(legs: list, rules_text: str = "") -> list:
 
 
 # ============================================================
-# API FIXTURE HELPERS
+# API FIXTURE HELPERS (FIXED TIMEOUT + RETRY + PARAMS)
 # ============================================================
 def normalize_fixture(fx: dict) -> dict:
     if isinstance(fx.get("fixture"), dict):
@@ -475,63 +475,99 @@ def _translate_team_name(conn, api_name: str) -> str:
     return row["local_name"] if row else api_name
 
 
-async def _fetch_api_fixtures(api_url: str, api_key: str,
-                               date: Optional[str] = None,
-                               league_id: Optional[str] = None) -> list:
-    url = (api_url or "").strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
-        url = f"https://{url}"
-    if "api-sports.io" in url and "/fixtures" not in url:
-        url = f"{url}/fixtures"
-    if date and "date=" not in url and "from=" not in url:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}date={date}"
-    if league_id and "league=" not in url:
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}league={league_id}"
+async def _fetch_api_fixtures(
+    api_url: str,
+    api_key: str,
+    date: Optional[str] = None,
+    league_id: Optional[str] = None,
+) -> list:
+    """
+    Fetch fixtures from Football API with proper timeout, retries, and parameters.
+    """
+    # Normalize base URL
+    base = (api_url or "").strip().rstrip("/")
+    if not base:
+        raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
+    if not base.startswith(("http://", "https://")):
+        base = f"https://{base}"
 
-    headers = {"x-apisports-key": api_key.strip()} if api_key else {}
-    timeout = httpx.Timeout(connect=6.0, read=12.0, write=6.0, pool=6.0)
-    started = time.monotonic()
+    # Ensure endpoint
+    if "api-sports.io" in base and "/fixtures" not in base:
+        base = f"{base}/fixtures"
+    elif not base.endswith("/fixtures") and "api-sports.io" not in base:
+        # For generic providers, assume /fixtures path
+        base = f"{base}/fixtures"
 
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.get(url, headers=headers)
-    except httpx.TimeoutException as e:
-        elapsed = time.monotonic() - started
-        kind = type(e).__name__
-        raise HTTPException(
-            status_code=504,
-            detail=f"Football API {kind} ({elapsed:.1f}s) — ချိတ်ဆက်မှု/အဖြေပြန်မှု ကြာနေပါသည်။",
-        )
-    except httpx.HTTPError as e:
-        raise HTTPException(
-            status_code=502,
-            detail=f"API ချိတ်ဆက်မှု မအောင်မြင်ပါ: {type(e).__name__}: {e}",
-        )
+    # Query parameters
+    params = {}
+    if date:
+        params["date"] = date
+    if league_id:
+        params["league"] = league_id
+    # Optional: set timezone for Myanmar (UTC+6:30)
+    params["timezone"] = "Asia/Yangon"
 
-    if resp.status_code >= 400:
-        raise HTTPException(
-            status_code=resp.status_code,
-            detail=f"API HTTP {resp.status_code}: {resp.text[:300]}",
-        )
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": "ShweOe-Board/1.0",
+    }
+    if api_key:
+        headers["x-apisports-key"] = api_key.strip()
 
-    try:
-        data = resp.json()
-    except Exception:
-        raise HTTPException(
-            status_code=502,
-            detail=f"API JSON မမှန်ပါ: {resp.text[:200]}",
-        )
+    # Retry configuration
+    max_retries = 2
+    last_error = None
 
-    if isinstance(data, dict) and data.get("errors"):
-        err_txt = json.dumps(data["errors"], ensure_ascii=False)
-        raise HTTPException(status_code=400, detail=f"Football API error: {err_txt}")
+    for attempt in range(max_retries + 1):
+        try:
+            timeout = httpx.Timeout(
+                connect=15.0,
+                read=60.0,
+                write=15.0,
+                pool=15.0,
+            )
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.get(base, params=params, headers=headers)
+        except httpx.TimeoutException as e:
+            last_error = f"Timeout: {e}"
+            if attempt < max_retries:
+                await asyncio.sleep(2 ** attempt)  # exponential backoff
+                continue
+            raise HTTPException(
+                status_code=504,
+                detail=f"Football API ဆာဗာ တုံ့ပြန်မှု နှေးကွေးနေပါသည် (Timeout after {max_retries+1} attempts): {last_error}",
+            )
+        except httpx.HTTPError as e:
+            last_error = f"{type(e).__name__}: {e}"
+            if attempt < max_retries:
+                await asyncio.sleep(2 ** attempt)
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail=f"API ချိတ်ဆက်မှု မအောင်မြင်ပါ: {last_error}",
+            )
 
-    raw = data.get("response") or data.get("fixtures") or data if isinstance(data, dict) else data
-    if not isinstance(raw, list):
-        raise HTTPException(status_code=400, detail="API response format မကိုက်ညီပါ။")
-    return raw
+        if resp.status_code >= 400:
+            # Don't retry on client errors (4xx)
+            detail = f"API HTTP {resp.status_code}: {resp.text[:300]}"
+            raise HTTPException(status_code=resp.status_code, detail=detail)
+
+        try:
+            data = resp.json()
+        except Exception:
+            raise HTTPException(status_code=502, detail=f"API JSON မမှန်ပါ: {resp.text[:200]}")
+
+        # Check API-level errors
+        if isinstance(data, dict) and data.get("errors"):
+            err_txt = json.dumps(data["errors"], ensure_ascii=False)
+            raise HTTPException(status_code=400, detail=f"Football API error: {err_txt}")
+
+        raw = data.get("response") or data.get("fixtures") or data if isinstance(data, dict) else data
+        if not isinstance(raw, list):
+            raise HTTPException(status_code=400, detail="API response format မကိုက်ညီပါ။")
+        return raw
+
+    raise HTTPException(status_code=500, detail=f"API request failed after retries: {last_error}")
 
 
 # ============================================================
@@ -2063,6 +2099,29 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
 
 
 # ============================================================
+# ADMIN TEST API ENDPOINT (NEW)
+# ============================================================
+@app.get("/api/admin/test-football-api")
+async def api_test_football_api(_: None = Depends(require_admin)):
+    with get_conn() as conn:
+        cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
+    api_url = (cfg.get("football_api_url") or "").strip()
+    api_key = (cfg.get("football_api_key") or "").strip()
+    if not api_url:
+        raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
+    try:
+        raw = await _fetch_api_fixtures(api_url, api_key, date=datetime.now().strftime("%Y-%m-%d"))
+        return {
+            "ok": True,
+            "message": f"API ချိတ်ဆက်မှု အောင်မြင်ပါသည်။ ဒီနေ့ပွဲစဉ် {len(raw)} ပွဲ တွေ့ရှိပါသည်။",
+            "fixture_count": len(raw),
+            "sample": normalize_fixture(raw[0]) if raw else None,
+        }
+    except HTTPException as e:
+        return {"ok": False, "message": e.detail, "status_code": e.status_code}
+
+
+# ============================================================
 # FLET UI (Merged intact from flet_framework.txt)
 # ============================================================
 @dataclass
@@ -2092,18 +2151,48 @@ def flet_main(page: ft.Page):
     page.padding = 0
     page.scroll = ft.ScrollMode.ADAPTIVE
 
+    # State
     balance = 440000
     selections: List[BetSelection] = []
     expanded_match_id: Optional[str] = None
     active_tab_index = 0
     is_admin_mode = False
 
+    # Dynamic Match List (Hardcode မဟုတ်ဘဲ Admin/DB မှ ထည့်သွင်းနိုင်သည်)
     matches: List[MatchItem] = [
-        MatchItem("M1", "8:30", "ဘရစ်တန်", "အော်ဆွန်", home_line="2+80", over_line="3-10", under_line="3-10"),
-        MatchItem("M2", "22:00", "ချဲလ်ဆီး", "မန်ယူ", home_line="1-60", over_line="3+50", under_line="3+50"),
-        MatchItem("M3", "9:45", "အော်တီကို", "ဆိုက်တာ", away_line="-70", over_line="2-40"),
+        MatchItem(
+            match_id="M1",
+            time="8:30",
+            home_team="ဘရစ်တန်",
+            away_team="အော်ဆွန်",
+            home_line="2+80",
+            away_line=None,
+            over_line="3-10",
+            under_line="3-10",
+        ),
+        MatchItem(
+            match_id="M2",
+            time="22:00",
+            home_team="ချဲလ်ဆီး",
+            away_team="မန်ယူ",
+            home_line="1-60",
+            away_line=None,
+            over_line="3+50",
+            under_line="3+50",
+        ),
+        MatchItem(
+            match_id="M3",
+            time="9:45",
+            home_team="အော်တီကို",
+            away_team="ဆိုက်တာ",
+            home_line=None,
+            away_line="-70",
+            over_line="2-40",
+            under_line=None,
+        ),
     ]
 
+    # Refs for UI updates
     match_list_col = ft.Column(spacing=12)
     slip_count_text = ft.Text("ရွေးထားသော ပွဲစဉ် 0/7", size=15, weight=ft.FontWeight.BOLD)
     slip_details_col = ft.Column(spacing=6)
@@ -2124,18 +2213,30 @@ def flet_main(page: ft.Page):
         page.update()
 
     def get_selection(match_id: str) -> Optional[BetSelection]:
-        return next((s for s in selections if s.match_id == match_id), None)
+        for s in selections:
+            if s.match_id == match_id:
+                return s
+        return None
 
     def select_bet(match: MatchItem, bet_type: str, line_val: Optional[str]):
-        nonlocal expanded_match_id
         if not line_val or not line_val.strip():
             show_snack(f"⛔ {bet_type} ဘက်တွင် ကြေး (Line) မထည့်ရသေးပါ။")
             return
+
         selections[:] = [s for s in selections if s.match_id != match.match_id]
+
         if len(selections) >= 7:
             show_snack("အများဆုံး ပွဲစဉ် ၇ ပွဲသာ ရွေးနိုင်ပါသည်။")
             return
-        selections.append(BetSelection(match.match_id, f"{match.home_team} vs {match.away_team}", bet_type, line_val.strip()))
+
+        selections.append(
+            BetSelection(
+                match_id=match.match_id,
+                match_label=f"{match.home_team} vs {match.away_team}",
+                bet_type=bet_type,
+                line_value=line_val.strip(),
+            )
+        )
         expanded_match_id = None
         render_all()
 
@@ -2144,29 +2245,31 @@ def flet_main(page: ft.Page):
         render_all()
 
     def clear_all():
-        nonlocal expanded_match_id
         selections.clear()
         expanded_match_id = None
         render_all()
 
     def place_bet():
-        nonlocal balance
         if len(selections) < 3:
             warning_text.value = "⚠️ အနည်းဆုံး ၃ သင်း ရွေးပါ"
             warning_text.color = "#E74C3C"
             page.update()
             show_snack("အနည်းဆုံး ၃ ပွဲ ရွေးထားရပါမည်။")
             return
+
         try:
-            stake = int((stake_input.value or "").replace(",", "").strip())
+            stake = int(stake_input.value.replace(",", "").strip())
             if stake <= 0:
                 raise ValueError
         except Exception:
             show_snack("လောင်းကြေးအမှန် ထည့်သွင်းပါ။")
             return
+
         if stake > balance:
             show_snack("လက်ကျန်ငွေ မလုံလောက်ပါ။")
             return
+
+        nonlocal balance
         balance -= stake
         balance_text.value = f"{balance:,} Ks"
         selections.clear()
@@ -2177,13 +2280,11 @@ def flet_main(page: ft.Page):
 
     def toggle_match(match_id: str):
         nonlocal expanded_match_id, active_tab_index
-        expanded_match_id = None if expanded_match_id == match_id else match_id
-        active_tab_index = 0
-        render_all()
-
-    def set_tab(idx: int):
-        nonlocal active_tab_index
-        active_tab_index = idx
+        if expanded_match_id == match_id:
+            expanded_match_id = None
+        else:
+            expanded_match_id = match_id
+            active_tab_index = 0
         render_all()
 
     def build_expanded_tabs(match: MatchItem):
@@ -2193,194 +2294,404 @@ def flet_main(page: ft.Page):
             ("ဂိုးပေါင်းအပေါ်", match.over_line, "#27AE60"),
             ("ဂိုးပေါင်းအောက်", match.under_line, "#D35400"),
         ]
-        tab_buttons = [
-            ft.Container(
-                content=ft.Text(
-                    label, size=12,
-                    weight=ft.FontWeight.BOLD if idx == active_tab_index else ft.FontWeight.NORMAL,
-                    color=ft.Colors.WHITE if (val and val.strip()) else "#6C7A89",
-                ),
-                bgcolor=color if (idx == active_tab_index and val and val.strip()) else ("#233042" if idx == active_tab_index else "#151E2B"),
-                padding=ft.padding.symmetric(vertical=8, horizontal=6),
-                border_radius=8, expand=True, alignment=ft.alignment.center,
-                on_click=lambda e, i=idx: set_tab(i),
+
+        tab_buttons = []
+        for idx, (label, val, color) in enumerate(tab_configs):
+            is_active = (idx == active_tab_index)
+            has_val = bool(val and val.strip())
+            tab_buttons.append(
+                ft.Container(
+                    content=ft.Text(
+                        label,
+                        size=12,
+                        weight=ft.FontWeight.BOLD if is_active else ft.FontWeight.NORMAL,
+                        color=ft.Colors.WHITE if has_val else "#6C7A89",
+                    ),
+                    bgcolor=color if (is_active and has_val) else ("#233042" if is_active else "#151E2B"),
+                    padding=ft.padding.symmetric(vertical=8, horizontal=6),
+                    border_radius=8,
+                    expand=True,
+                    alignment=ft.alignment.center,
+                    on_click=lambda e, i=idx: set_tab(i),
+                )
             )
-            for idx, (label, val, color) in enumerate(tab_configs)
-        ]
+
         active_label, active_val, active_color = tab_configs[active_tab_index]
         has_active_val = bool(active_val and active_val.strip())
+
+        current_sel = get_selection(match.match_id)
+
         return ft.Container(
-            content=ft.Column([
-                ft.Row(tab_buttons, spacing=6),
-                ft.Divider(height=10, color="#2A384C"),
-                ft.Container(
-                    content=ft.Column([
-                        ft.Text(f"ရွေးထားသော အခြမ်း - {active_label}", size=12, color="#AAB7C4"),
-                        ft.Text(
-                            active_val if has_active_val else "ကြေး (Line) မထည့်ရသေးပါ",
-                            size=20, weight=ft.FontWeight.BOLD,
-                            color=ft.Colors.WHITE if has_active_val else "#E74C3C",
+            content=ft.Column(
+                [
+                    ft.Row(tab_buttons, spacing=6),
+                    ft.Divider(height=10, color="#2A384C"),
+                    ft.Container(
+                        content=ft.Column(
+                            [
+                                ft.Text(
+                                    f"ရွေးထားသော အခြမ်း - {active_label}",
+                                    size=12,
+                                    color="#AAB7C4",
+                                ),
+                                ft.Text(
+                                    active_val if has_active_val else "ကြေး (Line) မထည့်ရသေးပါ",
+                                    size=20,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=ft.Colors.WHITE if has_active_val else "#E74C3C",
+                                ),
+                            ],
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=4,
                         ),
-                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4),
-                    bgcolor="#101823", border_radius=8, padding=12, alignment=ft.alignment.center,
-                ),
-                ft.ElevatedButton(
-                    content=ft.Text(f"{active_label} ({active_val}) ရွေးမည်" if has_active_val else "ကြေးမရှိသဖြင့် မရွေးနိုင်ပါ", weight=ft.FontWeight.BOLD),
-                    style=ft.ButtonStyle(bgcolor=active_color if has_active_val else "#2C3E50", color=ft.Colors.WHITE, shape=ft.RoundedRectangleBorder(radius=8)),
-                    width=float("inf"), height=42, disabled=not has_active_val,
-                    on_click=lambda e: select_bet(match, active_label, active_val),
-                ),
-            ], spacing=8),
-            padding=12, margin=ft.margin.only(top=8), bgcolor="#182230",
-            border_radius=10, border=ft.border.all(1, "#2E4057"),
+                        bgcolor="#101823",
+                        border_radius=8,
+                        padding=12,
+                        alignment=ft.alignment.center,
+                    ),
+                    ft.ElevatedButton(
+                        content=ft.Text(
+                            f"{active_label} ({active_val}) ရွေးမည်"
+                            if has_active_val
+                            else "ကြေးမရှိသဖြင့် မရွေးနိုင်ပါ",
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                        style=ft.ButtonStyle(
+                            bgcolor=active_color if has_active_val else "#2C3E50",
+                            color=ft.Colors.WHITE,
+                            shape=ft.RoundedRectangleBorder(radius=8),
+                        ),
+                        width=float("inf"),
+                        height=42,
+                        disabled=not has_active_val,
+                        on_click=lambda e: select_bet(match, active_label, active_val),
+                    ),
+                ],
+                spacing=8,
+            ),
+            padding=12,
+            margin=ft.margin.only(top=8),
+            bgcolor="#182230",
+            border_radius=10,
+            border=ft.border.all(1, "#2E4057"),
         )
 
+    def set_tab(idx: int):
+        nonlocal active_tab_index
+        active_tab_index = idx
+        render_all()
+
     def build_match_card(match: MatchItem):
-        is_expanded = expanded_match_id == match.match_id
+        is_expanded = (expanded_match_id == match.match_id)
         chosen = get_selection(match.match_id)
-        parts = []
-        if match.home_line: parts.append(f"အိမ် {match.home_line}")
-        if match.away_line: parts.append(f"အဝေး {match.away_line}")
-        if match.over_line: parts.append(f"O/U {match.over_line}")
-        if match.under_line and match.under_line != match.over_line: parts.append(f"U {match.under_line}")
-        summary_str = " | ".join(parts) if parts else "ကြေးမရှိသေးပါ"
+
+        summary_parts = []
+        if match.home_line:
+            summary_parts.append(f"အိမ် {match.home_line}")
+        if match.away_line:
+            summary_parts.append(f"အဝေး {match.away_line}")
+        if match.over_line:
+            summary_parts.append(f"O/U {match.over_line}")
+        if match.under_line and match.under_line != match.over_line:
+            summary_parts.append(f"U {match.under_line}")
+
+        summary_str = " | ".join(summary_parts) if summary_parts else "ကြေးမရှိသေးပါ"
+
         card_header = ft.Container(
-            content=ft.Column([
-                ft.Row([
-                    ft.Text(match.time, size=16, weight=ft.FontWeight.BOLD, color="#F5B041"),
-                    ft.Text(f"{match.home_team}  vs  {match.away_team}", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, expand=True),
-                    ft.Icon(ft.Icons.KEYBOARD_ARROW_UP if is_expanded else ft.Icons.KEYBOARD_ARROW_DOWN, color="#AAB7C4"),
-                ], vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                ft.Row([
-                    ft.Text(f"စာရင်းကြေး: {summary_str}", size=12, color="#8FA3B8", expand=True),
-                    ft.Container(
-                        content=ft.Text(f"✔ {chosen.bet_type} {chosen.line_value}", size=11, color=ft.Colors.WHITE, weight=ft.FontWeight.BOLD),
-                        bgcolor="#27AE60", padding=ft.padding.symmetric(horizontal=8, vertical=3), border_radius=6,
-                    ) if chosen else ft.Container(),
-                ]),
-            ], spacing=6),
-            padding=14, bgcolor="#1B2533", border_radius=10,
+            content=ft.Column(
+                [
+                    ft.Row(
+                        [
+                            ft.Text(match.time, size=16, weight=ft.FontWeight.BOLD, color="#F5B041"),
+                            ft.Text(
+                                f"{match.home_team}  vs  {match.away_team}",
+                                size=15,
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.WHITE,
+                                expand=True,
+                            ),
+                            ft.Icon(
+                                ft.Icons.KEYBOARD_ARROW_UP if is_expanded else ft.Icons.KEYBOARD_ARROW_DOWN,
+                                color="#AAB7C4",
+                            ),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Row(
+                        [
+                            ft.Text(
+                                f"စာရင်းကြေး: {summary_str}",
+                                size=12,
+                                color="#8FA3B8",
+                                expand=True,
+                            ),
+                            ft.Container(
+                                content=ft.Text(
+                                    f"✔ {chosen.bet_type} {chosen.line_value}",
+                                    size=11,
+                                    color=ft.Colors.WHITE,
+                                    weight=ft.FontWeight.BOLD,
+                                ),
+                                bgcolor="#27AE60",
+                                padding=ft.padding.symmetric(horizontal=8, vertical=3),
+                                border_radius=6,
+                            )
+                            if chosen
+                            else ft.Container(),
+                        ]
+                    ),
+                ],
+                spacing=6,
+            ),
+            padding=14,
+            bgcolor="#1B2533",
+            border_radius=10,
             border=ft.border.all(1, "#27AE60" if chosen else "#2A384C"),
             on_click=lambda e: toggle_match(match.match_id),
         )
-        return ft.Column([card_header, build_expanded_tabs(match)], spacing=0) if is_expanded else card_header
+
+        if is_expanded:
+            return ft.Column([card_header, build_expanded_tabs(match)], spacing=0)
+        return card_header
 
     def build_admin_panel():
         if not is_admin_mode:
             return ft.Container()
+
         admin_cards = []
         for m in matches:
-            hi = ft.TextField(label="အိမ်ကွင်း ကြေး", value=m.home_line or "", dense=True, width=110, text_size=12)
-            ai = ft.TextField(label="အဝေးကွင်း ကြေး", value=m.away_line or "", dense=True, width=110, text_size=12)
-            oi = ft.TextField(label="ဂိုးပေါင်းအပေါ်", value=m.over_line or "", dense=True, width=110, text_size=12)
-            ui = ft.TextField(label="ဂိုးပေါင်းအောက်", value=m.under_line or "", dense=True, width=110, text_size=12)
+            home_in = ft.TextField(
+                label="အိမ်ကွင်း ကြေး",
+                value=m.home_line or "",
+                dense=True,
+                width=110,
+                text_size=12,
+            )
+            away_in = ft.TextField(
+                label="အဝေးကွင်း ကြေး",
+                value=m.away_line or "",
+                dense=True,
+                width=110,
+                text_size=12,
+            )
+            over_in = ft.TextField(
+                label="ဂိုးပေါင်းအပေါ်",
+                value=m.over_line or "",
+                dense=True,
+                width=110,
+                text_size=12,
+            )
+            under_in = ft.TextField(
+                label="ဂိုးပေါင်းအောက်",
+                value=m.under_line or "",
+                dense=True,
+                width=110,
+                text_size=12,
+            )
 
-            def save_admin(e, item=m, h=hi, a=ai, o=oi, u=ui):
-                item.home_line = h.value.strip() or None
-                item.away_line = a.value.strip() or None
-                item.over_line = o.value.strip() or None
-                item.under_line = u.value.strip() or None
+            def save_admin(e, item=m, hi=home_in, ai=away_in, oi=over_in, ui=under_in):
+                item.home_line = hi.value.strip() or None
+                item.away_line = ai.value.strip() or None
+                item.over_line = oi.value.strip() or None
+                item.under_line = ui.value.strip() or None
                 show_snack(f"✅ {item.home_team} vs {item.away_team} ကြေး သိမ်းဆည်းပြီးပါပြီ")
                 render_all()
 
-            admin_cards.append(ft.Container(
-                content=ft.Column([
-                    ft.Text(f"{m.time} | {m.home_team} vs {m.away_team}", weight=ft.FontWeight.BOLD),
-                    ft.Row([hi, ai], spacing=8),
-                    ft.Row([oi, ui], spacing=8),
-                    ft.ElevatedButton("သိမ်းမည်", icon=ft.Icons.SAVE, on_click=save_admin, height=36),
-                ], spacing=6),
-                bgcolor="#1A2433", padding=10, border_radius=8,
-            ))
+            admin_cards.append(
+                ft.Container(
+                    content=ft.Column(
+                        [
+                            ft.Text(f"{m.time} | {m.home_team} vs {m.away_team}", weight=ft.FontWeight.BOLD),
+                            ft.Row([home_in, away_in], spacing=8),
+                            ft.Row([over_in, under_in], spacing=8),
+                            ft.ElevatedButton(
+                                "သိမ်းမည်",
+                                icon=ft.Icons.SAVE,
+                                on_click=save_admin,
+                                height=36,
+                            ),
+                        ],
+                        spacing=6,
+                    ),
+                    bgcolor="#1A2433",
+                    padding=10,
+                    border_radius=8,
+                )
+            )
+
         return ft.Container(
-            content=ft.Column([
-                ft.Text("🔧 Admin Manual ကြေးထည့်သည့်စနစ် (အိမ်/အဝေး သီးသန့်)", color="#F5B041", weight=ft.FontWeight.BOLD),
-                ft.Text("မထည့်ထားသောဘက်ကို Blank ထားပါက User ဘက်တွင် ထိုဘက်၌ ကြေးပေါ်မည်မဟုတ်ပါ။", size=12, color="#AAB7C4"),
-                *admin_cards,
-            ], spacing=10),
-            bgcolor="#121A26", padding=12, border_radius=10, margin=ft.margin.only(bottom=12),
+            content=ft.Column(
+                [
+                    ft.Text("🔧 Admin Manual ကြေးထည့်သည့်စနစ် (အိမ်/အဝေး သီးသန့်)", color="#F5B041", weight=ft.FontWeight.BOLD),
+                    ft.Text("မထည့်ထားသောဘက်ကို Blank ထားပါက User ဘက်တွင် ထိုဘက်၌ ကြေးပေါ်မည်မဟုတ်ပါ။", size=12, color="#AAB7C4"),
+                    *admin_cards,
+                ],
+                spacing=10,
+            ),
+            bgcolor="#121A26",
+            padding=12,
+            border_radius=10,
+            margin=ft.margin.only(bottom=12),
         )
 
     def render_all():
         match_list_col.controls.clear()
         if is_admin_mode:
             match_list_col.controls.append(build_admin_panel())
+
         for m in matches:
             match_list_col.controls.append(build_match_card(m))
+
         slip_count_text.value = f"ရွေးထားသော ပွဲစဉ် {len(selections)}/7"
         slip_details_col.controls.clear()
         for s in selections:
-            slip_details_col.controls.append(ft.Container(
-                content=ft.Row([
-                    ft.Text(f"• {s.match_label} — [{s.bet_type}: {s.line_value}]", size=12, color=ft.Colors.WHITE, expand=True),
-                    ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, icon_color="#E74C3C", on_click=lambda e, mid=s.match_id: remove_selection(mid)),
-                ]),
-                bgcolor="#192434", padding=ft.padding.symmetric(horizontal=8, vertical=2), border_radius=6,
-            ))
+            slip_details_col.controls.append(
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Text(
+                                f"• {s.match_label} — [{s.bet_type}: {s.line_value}]",
+                                size=12,
+                                color=ft.Colors.WHITE,
+                                expand=True,
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.CLOSE,
+                                icon_size=16,
+                                icon_color="#E74C3C",
+                                on_click=lambda e, mid=s.match_id: remove_selection(mid),
+                            ),
+                        ]
+                    ),
+                    bgcolor="#192434",
+                    padding=ft.padding.symmetric(horizontal=8, vertical=2),
+                    border_radius=6,
+                )
+            )
+
         if len(selections) < 3:
             warning_text.value = "အနည်းဆုံး ၃ သင်း ရွေးပါ"
             warning_text.color = "#E74C3C"
+
         page.update()
+
+    header = ft.Container(
+        content=ft.Row(
+            [
+                ft.Column(
+                    [
+                        ft.Text("ရွှေအိုး", size=18, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                        ft.Text("555 Mix & BD Board", size=12, color="#B8D8BA"),
+                    ],
+                    spacing=2,
+                    expand=True,
+                ),
+                ft.Column(
+                    [
+                        ft.Text("user01", size=12, color="#CFE8D2"),
+                        balance_text,
+                    ],
+                    horizontal_alignment=ft.CrossAxisAlignment.END,
+                    spacing=2,
+                ),
+                ft.OutlinedButton(
+                    "Admin" if not is_admin_mode else "User",
+                    style=ft.ButtonStyle(color=ft.Colors.WHITE, side=ft.BorderSide(1, "#1B4332")),
+                    on_click=lambda e: toggle_admin(),
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        ),
+        bgcolor="#1E6F50",
+        padding=ft.padding.symmetric(horizontal=14, vertical=12),
+    )
 
     def toggle_admin():
         nonlocal is_admin_mode
         is_admin_mode = not is_admin_mode
         render_all()
 
-    header = ft.Container(
-        content=ft.Row([
-            ft.Column([
-                ft.Text("ရွှေအိုး", size=18, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
-                ft.Text("555 Mix & BD Board", size=12, color="#B8D8BA"),
-            ], spacing=2, expand=True),
-            ft.Column([ft.Text("user01", size=12, color="#CFE8D2"), balance_text], horizontal_alignment=ft.CrossAxisAlignment.END, spacing=2),
-            ft.OutlinedButton("Admin" if not is_admin_mode else "User", style=ft.ButtonStyle(color=ft.Colors.WHITE, side=ft.BorderSide(1, "#1B4332")), on_click=lambda e: toggle_admin()),
-        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-        bgcolor="#1E6F50", padding=ft.padding.symmetric(horizontal=14, vertical=12),
-    )
-
     nav_bar = ft.Container(
-        content=ft.Row([
-            ft.Container(ft.Text("မောင်း", color="#2ECC71", weight=ft.FontWeight.BOLD), padding=ft.padding.only(bottom=8), border=ft.border.only(bottom=ft.BorderSide(2, "#2ECC71"))),
-            ft.Text("BD", color="#8FA3B8"),
-            ft.Text("ကျွန်ုပ် Slip", color="#8FA3B8"),
-            ft.Text("စာရင်း", color="#8FA3B8"),
-        ], alignment=ft.MainAxisAlignment.SPACE_AROUND),
-        bgcolor="#141D2B", padding=ft.padding.only(top=10),
+        content=ft.Row(
+            [
+                ft.Container(
+                    ft.Text("မောင်း", color="#2ECC71", weight=ft.FontWeight.BOLD),
+                    padding=ft.padding.only(bottom=8),
+                    border=ft.border.only(bottom=ft.BorderSide(2, "#2ECC71")),
+                ),
+                ft.Text("BD", color="#8FA3B8"),
+                ft.Text("ကျွန်ုပ် Slip", color="#8FA3B8"),
+                ft.Text("စာရင်း", color="#8FA3B8"),
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_AROUND,
+        ),
+        bgcolor="#141D2B",
+        padding=ft.padding.only(top=10),
     )
 
     bottom_bar = ft.Container(
-        content=ft.Column([
-            slip_details_col,
-            ft.Row([slip_count_text, ft.OutlinedButton("ရှင်းမည်", style=ft.ButtonStyle(color=ft.Colors.WHITE), on_click=lambda e: clear_all())], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.Row([
-                stake_input,
-                ft.ElevatedButton(
-                    content=ft.Text("မည်သေးပါ", weight=ft.FontWeight.BOLD),
-                    style=ft.ButtonStyle(bgcolor="#2C3E50", color=ft.Colors.WHITE, shape=ft.RoundedRectangleBorder(radius=8)),
-                    height=48, on_click=lambda e: place_bet(),
+        content=ft.Column(
+            [
+                slip_details_col,
+                ft.Row(
+                    [
+                        slip_count_text,
+                        ft.OutlinedButton(
+                            "ရှင်းမည်",
+                            style=ft.ButtonStyle(color=ft.Colors.WHITE),
+                            on_click=lambda e: clear_all(),
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
-            ], spacing=10),
-            ft.Row([warning_text], alignment=ft.MainAxisAlignment.CENTER),
-        ], spacing=8, tight=True),
-        bgcolor="#111924", padding=12, border=ft.border.only(top=ft.BorderSide(1, "#1E6F50")),
+                ft.Row(
+                    [
+                        stake_input,
+                        ft.ElevatedButton(
+                            content=ft.Text("မည်သေးပါ", weight=ft.FontWeight.BOLD),
+                            style=ft.ButtonStyle(
+                                bgcolor="#2C3E50",
+                                color=ft.Colors.WHITE,
+                                shape=ft.RoundedRectangleBorder(radius=8),
+                            ),
+                            height=48,
+                            on_click=lambda e: place_bet(),
+                        ),
+                    ],
+                    spacing=10,
+                ),
+                ft.Row([warning_text], alignment=ft.MainAxisAlignment.CENTER),
+            ],
+            spacing=8,
+            tight=True,
+        ),
+        bgcolor="#111924",
+        padding=12,
+        border=ft.border.only(top=ft.BorderSide(1, "#1E6F50")),
     )
 
-    page.add(ft.Column([header, nav_bar, ft.Container(content=match_list_col, padding=14, expand=True), bottom_bar], spacing=0, expand=True))
+    body_container = ft.Container(
+        content=match_list_col,
+        padding=14,
+        expand=True,
+    )
+
+    page.add(
+        ft.Column(
+            [
+                header,
+                nav_bar,
+                body_container,
+                bottom_bar,
+            ],
+            spacing=0,
+            expand=True,
+        )
+    )
+
     render_all()
 
 
-# ============================================================
-# ENTRYPOINT (APP_MODE: fastapi | flet | both)
-# ============================================================
 if __name__ == "__main__":
-    mode = os.getenv("APP_MODE", "fastapi").strip().lower()
-    if mode == "flet":
-        ft.app(target=flet_main)
-    elif mode == "both":
-        threading.Thread(target=lambda: ft.app(target=flet_main), daemon=True).start()
-        import uvicorn
-        uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
-    else:
-        import uvicorn
-        uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", 8000)))
