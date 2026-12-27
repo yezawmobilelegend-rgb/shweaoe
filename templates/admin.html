@@ -999,24 +999,36 @@ async function importPreview() {
   const dt = $('importDate').value || null;
   const lg = $('importLeague').value.trim() || null;
   $('importResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+
   try {
     const resp = await fetch('/api/admin/import-preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
+      signal: controller.signal,
       body: JSON.stringify({ board_type: bt, date: dt, league_id: lg }),
     });
     const text = await resp.text();
     let res = {};
     try { res = JSON.parse(text); } catch (_) {}
+
     if (!resp.ok) {
-      const detail = res.detail || res.message || text || `HTTP ${resp.status}`;
-      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+      let detail = res.detail || res.message || text || `HTTP ${resp.status}`;
+      detail = typeof detail === 'string' ? detail : JSON.stringify(detail);
+      if (resp.status === 502) {
+        detail += ' — Backend worker crash/restart (MemoryError/Killed) သို့မဟုတ် Football API timeout ဖြစ်နိုင်သည် (Render Logs စစ်ပါ)';
+      }
+      throw new Error(detail);
     }
+
     if (!res.fixtures || !res.fixtures.length) {
       $('importResults').innerHTML = '<div class="empty">ပွဲစဉ် မတွေ့ပါ</div>';
       return;
     }
+
     $('importResults').innerHTML = `
       <div class="card-meta" style="margin:10px 0">
         <span>${res.count} ပွဲစဉ် တွေ့ရှိ</span>
@@ -1043,10 +1055,16 @@ async function importPreview() {
       doImportSelected(chosen);
     };
   } catch (err) {
-    const msg = (err && err.message) ? err.message : String(err);
+    let msg = (err && err.message) ? err.message : String(err);
+    if (err && err.name === 'AbortError') {
+      msg = 'Request timeout (25s) — Football API ချိတ်ဆက်မှု ကြာနေသည်';
+    }
     $('importResults').innerHTML = `<div class="empty" style="color:#f87171;text-align:left;white-space:pre-wrap;word-break:break-word">Error: ${msg}</div>`;
+  } finally {
+    clearTimeout(timer);
   }
 }
+
 async function doImportSelected(fixtures) {
   if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
   const bt = $('importBoard').value;
