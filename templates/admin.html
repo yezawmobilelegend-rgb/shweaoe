@@ -39,7 +39,6 @@ input, textarea, select {
 }
 textarea { min-height:90px; resize:vertical; }
 
-/* Login screen */
 #loginScreen {
   display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;
 }
@@ -86,13 +85,9 @@ main { padding:12px; padding-bottom:60px; }
   background:var(--card); border:1px solid var(--border);
   border-radius:10px; padding:12px; margin-bottom:10px;
 }
-.card-head {
-  display:flex; justify-content:space-between; align-items:center;
-  margin-bottom:8px; font-weight:600;
-}
 .card-meta {
   display:flex; gap:10px; font-size:12px; color:var(--muted);
-  flex-wrap:wrap; margin-bottom:8px;
+  flex-wrap:wrap; margin-bottom:8px; align-items:center;
 }
 .card-actions { display:flex; gap:6px; flex-wrap:wrap; }
 
@@ -137,7 +132,6 @@ main { padding:12px; padding-bottom:60px; }
 }
 .board-row-lines .hdp { color:var(--blue); }
 .board-row-lines .ou { color:var(--gold); }
-.board-row-lines .scores { color:var(--green); font-weight:600; }
 .board-row-actions { display:flex; gap:6px; }
 
 .slip {
@@ -185,6 +179,7 @@ main { padding:12px; padding-bottom:60px; }
   margin-bottom:12px;
 }
 @media (max-width:600px) { .import-controls { grid-template-columns:1fr 1fr; } }
+.import-tabs { display:flex; gap:8px; margin:10px 0; }
 .import-fixture {
   background:var(--card); border:1px solid var(--border);
   border-radius:8px; padding:10px; margin-bottom:6px;
@@ -271,7 +266,6 @@ main { padding:12px; padding-bottom:60px; }
   </nav>
 
   <main>
-    <!-- USERS -->
     <section id="tab-users" class="panel active">
       <div class="panel-head">
         <h3>Users</h3>
@@ -280,7 +274,6 @@ main { padding:12px; padding-bottom:60px; }
       <div id="usersList"></div>
     </section>
 
-    <!-- BOARD -->
     <section id="tab-board" class="panel">
       <div class="panel-head">
         <h3>Board Editor</h3>
@@ -296,11 +289,7 @@ main { padding:12px; padding-bottom:60px; }
         <button id="publishBtn" class="primary sm">📢 Publish</button>
       </div>
       <div class="bulk-section">
-        <textarea id="bulkText" placeholder="Bulk append ပွဲစဉ်များ (တစ်ကြောင်းတစ်ပွဲ)
-ဥပမာ:
-ဖီအို vs ဘိုလော့နာ -60
-PSG vs လိုင်ယွန် 1-50
-ဘိုင်ယန် vs ဟော့ဖန်ဟိန်း 4-20"></textarea>
+        <textarea id="bulkText" placeholder="Bulk append ပွဲစဉ်များ (တစ်ကြောင်းတစ်ပွဲ)"></textarea>
         <div class="bulk-actions">
           <input id="bulkTime" placeholder="Time" value="22:00">
           <button id="bulkBtn" class="primary sm">Bulk Append</button>
@@ -309,7 +298,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="boardRows"></div>
     </section>
 
-    <!-- SETTLE -->
     <section id="tab-settle" class="panel">
       <div class="panel-head">
         <h3>Pending Slips</h3>
@@ -321,7 +309,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="pendingSlips"></div>
     </section>
 
-    <!-- SUMMARY -->
     <section id="tab-summary" class="panel">
       <div class="panel-head">
         <h3>Daily / Weekly Summary</h3>
@@ -331,7 +318,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="summaryWeekly"></div>
     </section>
 
-    <!-- STATEMENTS -->
     <section id="tab-statements" class="panel">
       <div class="panel-head">
         <h3>Statements (All Users)</h3>
@@ -340,7 +326,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="adminStatements"></div>
     </section>
 
-    <!-- IMPORT -->
     <section id="tab-import" class="panel">
       <div class="panel-head"><h3>Import from Football API</h3></div>
       <div class="import-controls">
@@ -355,7 +340,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="importResults"></div>
     </section>
 
-    <!-- ALIASES -->
     <section id="tab-aliases" class="panel">
       <div class="panel-head"><h3>Team Aliases</h3></div>
       <div class="alias-form">
@@ -366,7 +350,6 @@ PSG vs လိုင်ယွန် 1-50
       <div id="aliasesList"></div>
     </section>
 
-    <!-- SETTINGS -->
     <section id="tab-settings" class="panel">
       <div class="panel-head"><h3>Settings</h3></div>
       <div class="settings-section">
@@ -386,16 +369,13 @@ PSG vs လိုင်ယွန် 1-50
       </div>
       <div class="settings-section">
         <h4>Maintenance</h4>
-        <button id="cleanupBtn" class="ghost sm" style="align-self:flex-start">
-          🧹 Cleanup Old Records (&gt;7 days)
-        </button>
+        <button id="cleanupBtn" class="ghost sm" style="align-self:flex-start">🧹 Cleanup Old Records (&gt;7 days)</button>
         <div id="pushStats" class="push-stats"></div>
       </div>
     </section>
   </main>
 </div>
 
-<!-- Row Edit Modal -->
 <div id="rowModal" class="modal hidden">
   <div class="modal-content">
     <h3>Edit Row #<span id="editRowId"></span></h3>
@@ -412,12 +392,8 @@ PSG vs လိုင်ယွန် 1-50
       <label>Away Odds <input id="eAo" type="number" step="0.01"></label>
       <label>Over Odds <input id="eOo" type="number" step="0.01"></label>
       <label>Under Odds <input id="eUo" type="number" step="0.01"></label>
-      <label>Finished
-        <select id="eFin"><option value="0">No</option><option value="1">Yes</option></select>
-      </label>
-      <label>Slot Locked
-        <select id="eLock"><option value="0">No</option><option value="1">Yes</option></select>
-      </label>
+      <label>Finished <select id="eFin"><option value="0">No</option><option value="1">Yes</option></select></label>
+      <label>Slot Locked <select id="eLock"><option value="0">No</option><option value="1">Yes</option></select></label>
     </div>
     <div class="modal-actions">
       <button id="cancelRowBtn" class="ghost">Cancel</button>
@@ -426,7 +402,6 @@ PSG vs လိုင်ယွန် 1-50
   </div>
 </div>
 
-<!-- User Create/Edit Modal -->
 <div id="userModal" class="modal hidden">
   <div class="modal-content">
     <h3 id="userModalTitle">New User</h3>
@@ -443,7 +418,6 @@ PSG vs လိုင်ယွန် 1-50
   </div>
 </div>
 
-<!-- Balance Adjust Modal -->
 <div id="balanceModal" class="modal hidden">
   <div class="modal-content">
     <h3>Balance Adjust · <span id="balUserName"></span></h3>
@@ -460,7 +434,6 @@ PSG vs လိုင်ယွန် 1-50
   </div>
 </div>
 
-<!-- Password Reset Modal -->
 <div id="pwModal" class="modal hidden">
   <div class="modal-content">
     <h3>Reset Password · <span id="pwUserName"></span></h3>
@@ -472,7 +445,6 @@ PSG vs လိုင်ယွန် 1-50
   </div>
 </div>
 
-<!-- BD Advanced Settle Modal -->
 <div id="bdSettleModal" class="modal hidden">
   <div class="modal-content">
     <h3>BD Settle · Slip #<span id="bdSlipId"></span></h3>
@@ -508,6 +480,7 @@ let boardData = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let editingRowId = null;
 let editingUserId = null;
 let currentBdSlipId = null;
+let currentTab = 'users';
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -523,9 +496,7 @@ async function api(path, opts = {}) {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
-  if (res.status === 401) {
-    const e = new Error('UNAUTH'); e.status = 401; throw e;
-  }
+  if (res.status === 401) { const e = new Error('UNAUTH'); e.status = 401; throw e; }
   if (!res.ok) {
     let msg = 'Error';
     try { const j = await res.json(); msg = j.detail || msg; } catch {}
@@ -534,7 +505,10 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
-/* ============ AUTH ============ */
+function escapeJs(s) {
+  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
 async function checkAuth() {
   try {
     const r = await api('/api/admin/session');
@@ -546,7 +520,7 @@ async function checkAuth() {
       $('loginScreen').classList.remove('hidden');
       $('adminApp').classList.add('hidden');
     }
-  } catch { /* ignore */ }
+  } catch {}
 }
 
 async function doAdminLogin() {
@@ -557,9 +531,7 @@ async function doAdminLogin() {
     $('adminPin').value = '';
     $('loginErr').textContent = '';
     await checkAuth();
-  } catch (e) {
-    $('loginErr').textContent = e.message || 'Login မအောင်မြင်ပါ';
-  }
+  } catch (e) { $('loginErr').textContent = e.message || 'Login မအောင်မြင်ပါ'; }
 }
 
 async function doAdminLogout() {
@@ -567,7 +539,6 @@ async function doAdminLogout() {
   location.reload();
 }
 
-/* ============ USERS ============ */
 async function loadUsers() {
   try {
     const users = await api('/api/users');
@@ -587,17 +558,11 @@ async function loadUsers() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-function escapeJs(s) {
-  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-}
-
 function openNewUserModal() {
   editingUserId = null;
   $('userModalTitle').textContent = 'New User';
   $('uUsername').value = ''; $('uUsername').disabled = false;
-  $('uPassword').value = '';
-  $('uBalance').value = '0';
-  $('uNote').value = '';
+  $('uPassword').value = ''; $('uBalance').value = '0'; $('uNote').value = '';
   $('userModal').classList.remove('hidden');
 }
 
@@ -637,10 +602,7 @@ async function doAdjustBalance() {
   const detail = $('balDetail').value.trim() || 'Admin adjust';
   if (!delta) { toast('Delta ထည့်ပါ', 'error'); return; }
   try {
-    await api(`/api/users/${editingUserId}/balance`, {
-      method: 'POST',
-      body: JSON.stringify({ delta, detail }),
-    });
+    await api(`/api/users/${editingUserId}/balance`, { method: 'POST', body: JSON.stringify({ delta, detail }) });
     $('balanceModal').classList.add('hidden');
     toast('Balance ပြင်ပြီးပါပြီ', 'success');
     loadUsers();
@@ -650,10 +612,7 @@ async function doAdjustBalance() {
 async function doSetBalance() {
   const bal = parseFloat($('balSet').value || 0);
   try {
-    await api(`/api/users/${editingUserId}/set-balance`, {
-      method: 'POST',
-      body: JSON.stringify({ balance: bal }),
-    });
+    await api(`/api/users/${editingUserId}/set-balance`, { method: 'POST', body: JSON.stringify({ balance: bal }) });
     $('balanceModal').classList.add('hidden');
     toast('Balance set ပြီးပါပြီ', 'success');
     loadUsers();
@@ -671,15 +630,12 @@ async function doResetPw() {
   const pw = $('pwNew').value;
   if (pw.length < 4) { toast('Password ≥ 4 chars', 'error'); return; }
   try {
-    await api(`/api/users/${editingUserId}/password`, {
-      method: 'POST', body: JSON.stringify({ password: pw }),
-    });
+    await api(`/api/users/${editingUserId}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
     $('pwModal').classList.add('hidden');
     toast('Password ပြန်ထည့်ပြီးပါပြီ', 'success');
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ BOARD ============ */
 async function loadBoard(type) {
   try {
     const data = await api(`/api/boards/${type}`);
@@ -692,15 +648,11 @@ function renderBoard() {
   const bt = currentBoard;
   const meta = boardData[bt].meta;
   const rows = boardData[bt].rows || [];
-  if (meta) {
-    $('boardMeta').innerHTML = `
-      <div class="board-meta">
-        <div class="date">${meta.board_date} ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
-        <div class="rules">${meta.rules_text || ''}</div>
-      </div>`;
-  } else {
-    $('boardMeta').innerHTML = '';
-  }
+  $('boardMeta').innerHTML = meta ? `
+    <div class="board-meta">
+      <div class="date">${meta.board_date} ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
+      <div class="rules">${meta.rules_text || ''}</div>
+    </div>` : '';
 
   if (!rows.length) {
     $('boardRows').innerHTML = `<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>`;
@@ -720,8 +672,9 @@ function renderBoard() {
           ${lock ? '<span>🔒</span>' : ''}
         </div>
         <div class="board-row-lines">
-          <span class="hdp">${r.hdp_text && r.hdp_text !== '-' ? 'Home ' + r.hdp_text : 'Home -'}</span>${r.away_hdp_text && r.away_hdp_text !== '-' ? '<span class="hdp">Away ' + r.away_hdp_text + '</span>' : ''}${r.ou_text && r.ou_text !== '-' ? '<span class="ou">OU ' + r.ou_text + '</span>' : ''}
-          <span>Odds: ${r.home_odds}/${r.away_odds}/${r.over_odds}/${r.under_odds}</span>
+          <span class="hdp">${r.hdp_text && r.hdp_text !== '-' ? 'Home ' + r.hdp_text : 'Home -'}</span>
+          ${r.away_hdp_text && r.away_hdp_text !== '-' ? '<span class="hdp">Away ' + r.away_hdp_text + '</span>' : ''}
+          ${r.ou_text && r.ou_text !== '-' ? '<span class="ou">OU ' + r.ou_text + '</span>' : ''}
           <span>ID#${r.id}</span>
         </div>
         <div class="board-row-actions">
@@ -758,29 +711,18 @@ async function saveRowEdit() {
   const payload = {};
   const setIf = (id, key, isNum = false) => {
     const v = $(id).value;
-    if (v !== '' && v !== null && v !== undefined) {
-      payload[key] = isNum ? Number(v) : v;
-    }
+    if (v !== '' && v !== null && v !== undefined) payload[key] = isNum ? Number(v) : v;
   };
-  setIf('eTime', 'time_text');
-  setIf('eHome', 'home');
-  setIf('eAway', 'away');
-  setIf('eHdp', 'hdp_text');
-  setIf('eAhdp', 'away_hdp_text');
-  setIf('eOu', 'ou_text');
-  setIf('eHo', 'home_odds', true);
-  setIf('eAo', 'away_odds', true);
-  setIf('eOo', 'over_odds', true);
-  setIf('eUo', 'under_odds', true);
-  setIf('eFin', 'is_finished', true);
-  setIf('eLock', 'slot_locked', true);
+  setIf('eTime', 'time_text'); setIf('eHome', 'home'); setIf('eAway', 'away');
+  setIf('eHdp', 'hdp_text'); setIf('eAhdp', 'away_hdp_text'); setIf('eOu', 'ou_text');
+  setIf('eHo', 'home_odds', true); setIf('eAo', 'away_odds', true);
+  setIf('eOo', 'over_odds', true); setIf('eUo', 'under_odds', true);
+  setIf('eFin', 'is_finished', true); setIf('eLock', 'slot_locked', true);
   if ($('eHs').value !== '') payload.home_score = Number($('eHs').value);
   if ($('eAs').value !== '') payload.away_score = Number($('eAs').value);
 
   try {
-    await api(`/api/admin/boards/rows/${editingRowId}`, {
-      method: 'PATCH', body: JSON.stringify(payload),
-    });
+    await api(`/api/admin/boards/rows/${editingRowId}`, { method: 'PATCH', body: JSON.stringify(payload) });
     $('rowModal').classList.add('hidden');
     toast('Row ပြင်ပြီးပါပြီ', 'success');
     await loadBoard(currentBoard);
@@ -801,10 +743,7 @@ async function bulkAppend() {
   if (!txt) { toast('Bulk text ထည့်ပါ', 'error'); return; }
   const t = $('bulkTime').value.trim() || '22:00';
   try {
-    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, {
-      method: 'POST',
-      body: JSON.stringify({ time_text: t, bulk_text: txt }),
-    });
+    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, { method: 'POST', body: JSON.stringify({ time_text: t, bulk_text: txt }) });
     $('bulkText').value = '';
     toast(`${res.added} ပွဲစဉ် ထည့်ပြီးပါပြီ`, 'success');
     await loadBoard(currentBoard);
@@ -813,9 +752,7 @@ async function bulkAppend() {
 
 async function publishBoard() {
   try {
-    const res = await api(`/api/admin/boards/${currentBoard}/publish`, {
-      method: 'POST', body: JSON.stringify({}),
-    });
+    await api(`/api/admin/boards/${currentBoard}/publish`, { method: 'POST', body: JSON.stringify({}) });
     toast('Publish လုပ်ပြီးပါပြီ', 'success');
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -837,13 +774,12 @@ async function autoSettleAll(btnId) {
   try {
     const res = await api('/api/admin/auto-settle', { method: 'POST' });
     toast(`Auto settle: ${res.settled} slips`, 'success');
-    if (currentTabIs('settle')) loadPendingSlips();
+    if (currentTab === 'settle') loadPendingSlips();
     await loadBoard(currentBoard);
   } catch (e) { toast(e.message, 'error'); }
   finally { btn.disabled = false; }
 }
 
-/* ============ SETTLE ============ */
 async function loadPendingSlips() {
   try {
     const all = await api('/api/slips');
@@ -858,18 +794,11 @@ async function loadPendingSlips() {
           <span>${l.label || ''}</span>
           <span style="color:var(--gold)">${l.outcome || 'PENDING'} ${l.pct ? '(' + l.pct + '%)' : ''}</span>
         </div>`).join('');
-      const bdAdv = s.slip_type === 'BD'
-        ? `<button class="ghost sm" onclick="openBdSettleModal(${s.id})">Advanced</button>` : '';
+      const bdAdv = s.slip_type === 'BD' ? `<button class="ghost sm" onclick="openBdSettleModal(${s.id})">Advanced</button>` : '';
       return `
         <div class="slip">
-          <div class="slip-head">
-            <span>#${s.id} · ${s.username || 'user'} · ${s.slip_type}</span>
-            <span style="color:var(--gold)">PENDING</span>
-          </div>
-          <div class="slip-meta">
-            <span>Stake ${fmt(s.stake)}</span>
-            <span>${s.created_at || ''}</span>
-          </div>
+          <div class="slip-head"><span>#${s.id} · ${s.username || 'user'} · ${s.slip_type}</span><span style="color:var(--gold)">PENDING</span></div>
+          <div class="slip-meta"><span>Stake ${fmt(s.stake)}</span><span>${s.created_at || ''}</span></div>
           ${legsHTML}
           <div class="settle-actions">
             <button class="win-btn sm" onclick="forceSettle(${s.id},'WIN')">WIN</button>
@@ -885,9 +814,7 @@ async function loadPendingSlips() {
 async function forceSettle(slipId, status) {
   if (!confirm(`Slip #${slipId} → ${status}?`)) return;
   try {
-    const res = await api(`/api/slips/${slipId}/settle`, {
-      method: 'POST', body: JSON.stringify({ status }),
-    });
+    const res = await api(`/api/slips/${slipId}/settle`, { method: 'POST', body: JSON.stringify({ status }) });
     toast(`Settled: ${res.status}`, 'success');
     loadPendingSlips();
   } catch (e) { toast(e.message, 'error'); }
@@ -907,34 +834,23 @@ async function applyBdSettle() {
   const all = await api('/api/slips');
   const slip = all.find(s => s.id === currentBdSlipId);
   if (!slip) { toast('Slip မတွေ့ပါ', 'error'); return; }
-
   const legs = slip.legs || [];
   if (legs.length) {
-    legs[0].outcome = outcome === 'WIN_PCT' ? 'PLUS_PCT'
-      : outcome === 'LOSE_PCT' ? 'MINUS_PCT' : outcome;
+    legs[0].outcome = outcome === 'WIN_PCT' ? 'PLUS_PCT' : outcome === 'LOSE_PCT' ? 'MINUS_PCT' : outcome;
     if (pct > 0) legs[0].pct = pct;
   }
-  const apiStatus = outcome === 'WIN_PCT' ? 'WIN'
-    : outcome === 'LOSE_PCT' ? 'LOSE' : outcome;
-
+  const apiStatus = outcome === 'WIN_PCT' ? 'WIN' : outcome === 'LOSE_PCT' ? 'LOSE' : outcome;
   try {
-    const res = await api(`/api/slips/${currentBdSlipId}/settle`, {
-      method: 'POST',
-      body: JSON.stringify({ status: apiStatus, legs }),
-    });
+    const res = await api(`/api/slips/${currentBdSlipId}/settle`, { method: 'POST', body: JSON.stringify({ status: apiStatus, legs }) });
     $('bdSettleModal').classList.add('hidden');
     toast(`Settled: ${res.status}`, 'success');
     loadPendingSlips();
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ SUMMARY ============ */
 async function loadSummary() {
   try {
     const data = await api('/api/admin/summary');
-    const daily = data.daily || [];
-    const weekly = data.weekly || [];
-
     const renderCard = (d, title) => `
       <div class="summary-card">
         <h4>${title}</h4>
@@ -948,40 +864,27 @@ async function loadSummary() {
           <div class="lbl">Admin Net</div><div class="val ${d.net_admin >= 0 ? 'plus' : 'minus'}">${d.net_admin >= 0 ? '+' : ''}${fmt(d.net_admin)}</div>
         </div>
       </div>`;
-
-    $('summaryDaily').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📅 Daily</h3>' +
-      (daily.length ? daily.map(d => renderCard(d, d.date)).join('') : '<div class="empty">မရှိသေးပါ</div>');
-    $('summaryWeekly').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📆 Weekly</h3>' +
-      (weekly.length ? weekly.map(d => renderCard(d, d.week_label || d.week)).join('') : '<div class="empty">မရှိသေးပါ</div>');
+    $('summaryDaily').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📅 Daily</h3>' + ((data.daily || []).length ? data.daily.map(d => renderCard(d, d.date)).join('') : '<div class="empty">မရှိသေးပါ</div>');
+    $('summaryWeekly').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📆 Weekly</h3>' + ((data.weekly || []).length ? data.weekly.map(d => renderCard(d, d.week_label || d.week)).join('') : '<div class="empty">မရှိသေးပါ</div>');
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ STATEMENTS ============ */
 async function loadAdminStatements() {
   try {
     const data = await api('/api/admin/statements');
     const dates = data.dates || [];
-    if (!dates.length) {
-      $('adminStatements').innerHTML = '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>';
-      return;
-    }
+    if (!dates.length) { $('adminStatements').innerHTML = '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>'; return; }
     $('adminStatements').innerHTML = dates.map(d => {
       const usersHTML = Object.entries(d.users || {}).map(([uname, u]) => `
         <div class="u-row">
           <span>${uname} (${u.count})</span>
-          <span>
-            <span style="color:var(--green)">+${fmt(u.plus)}</span> /
-            <span style="color:var(--red)">-${fmt(u.minus)}</span>
-          </span>
+          <span><span style="color:var(--green)">+${fmt(u.plus)}</span> / <span style="color:var(--red)">-${fmt(u.minus)}</span></span>
         </div>`).join('');
       return `
         <div class="stmt-date">
           <div class="stmt-date-head">
             <span>${d.date}</span>
-            <span>
-              <span style="color:var(--green)">+${fmt(d.plus_total)}</span> /
-              <span style="color:var(--red)">-${fmt(d.minus_total)}</span>
-            </span>
+            <span><span style="color:var(--green)">+${fmt(d.plus_total)}</span> / <span style="color:var(--red)">-${fmt(d.minus_total)}</span></span>
           </div>
           <div class="card-meta">
             <span>MIX: ${d.mix_count} (${fmt(d.mix_plus)} / ${fmt(d.mix_minus)})</span>
@@ -993,7 +896,7 @@ async function loadAdminStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ IMPORT ============ */
+/* ============ IMPORT (2 TABS + DEFAULT DESELECT) ============ */
 async function importPreview() {
   const bt = $('importBoard').value;
   const dt = $('importDate').value || null;
@@ -1018,9 +921,6 @@ async function importPreview() {
     if (!resp.ok) {
       let detail = res.detail || res.message || text || `HTTP ${resp.status}`;
       detail = typeof detail === 'string' ? detail : JSON.stringify(detail);
-      if (resp.status === 502) {
-        detail += ' — Backend worker crash/restart (MemoryError/Killed) သို့မဟုတ် Football API timeout ဖြစ်နိုင်သည် (Render Logs စစ်ပါ)';
-      }
       throw new Error(detail);
     }
 
@@ -1029,66 +929,64 @@ async function importPreview() {
       return;
     }
 
-    $('importResults').innerHTML = `
-      <div class="card-meta" style="margin:10px 0">
-        <span>${res.count} ပွဲစဉ် တွေ့ရှိ</span>
-        <button id="importAllBtn" class="primary sm">အားလုံး Import</button>
-        <button id="importSelectedBtn" class="ghost sm">ရွေးထားသော Import</button>
-      </div>
-      ${res.fixtures.map((f, i) => `
-        <div class="import-fixture">
-          <input type="checkbox" class="import-chk" data-idx="${i}" ${f.already_imported ? 'disabled' : ''} ${f.already_imported ? '' : 'checked'}>
-          <div class="fx-info">
-            <div>${f.home_local} vs ${f.away_local}</div>
-            <small>${f.time} ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
-            <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
-          </div>
-        </div>`).join('')}`;
+    let activeImportTarget = bt;
 
-    $('importAllBtn').onclick = () => {
-      const all = res.fixtures.filter(f => !f.already_imported);
-      doImportSelected(all);
+    const renderImportUI = () => {
+      $('importResults').innerHTML = `
+        <div class="import-tabs">
+          <button id="tabImportMix" class="${activeImportTarget === 'MIX' ? 'primary' : 'ghost'} sm" style="flex:1">Mix အတွက် ပွဲထည့်မယ်</button>
+          <button id="tabImportBd" class="${activeImportTarget === 'BD' ? 'primary' : 'ghost'} sm" style="flex:1">BD အတွက်ပွဲထည့်မယ်</button>
+        </div>
+        <div class="card-meta" style="margin:10px 0">
+          <span>${res.count} ပွဲစဉ် တွေ့ရှိ (အားလုံး Deselect ထားသည်)</span>
+          <button id="importSelectedBtn" class="primary sm">ရွေးထားသော ပွဲများ ${activeImportTarget} သို့ Import</button>
+        </div>
+        ${res.fixtures.map((f, i) => `
+          <div class="import-fixture">
+            <input type="checkbox" class="import-chk" data-idx="${i}" ${f.already_imported ? 'disabled' : ''}>
+            <div class="fx-info">
+              <div>${f.home_local} vs ${f.away_local}</div>
+              <small>${f.time} ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
+              <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
+            </div>
+          </div>`).join('')}`;
+
+      $('tabImportMix').onclick = () => { activeImportTarget = 'MIX'; $('importBoard').value = 'MIX'; renderImportUI(); };
+      $('tabImportBd').onclick = () => { activeImportTarget = 'BD'; $('importBoard').value = 'BD'; renderImportUI(); };
+      $('importSelectedBtn').onclick = () => {
+        const chks = document.querySelectorAll('.import-chk:checked');
+        const chosen = Array.from(chks).map(c => res.fixtures[Number(c.dataset.idx)]);
+        doImportSelected(chosen, activeImportTarget);
+      };
     };
-    $('importSelectedBtn').onclick = () => {
-      const chks = document.querySelectorAll('.import-chk:checked');
-      const chosen = Array.from(chks).map(c => res.fixtures[Number(c.dataset.idx)]);
-      doImportSelected(chosen);
-    };
+
+    renderImportUI();
   } catch (err) {
     let msg = (err && err.message) ? err.message : String(err);
-    if (err && err.name === 'AbortError') {
-      msg = 'Request timeout (25s) — Football API ချိတ်ဆက်မှု ကြာနေသည်';
-    }
+    if (err && err.name === 'AbortError') msg = 'Request timeout (25s)';
     $('importResults').innerHTML = `<div class="empty" style="color:#f87171;text-align:left;white-space:pre-wrap;word-break:break-word">Error: ${msg}</div>`;
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function doImportSelected(fixtures) {
+async function doImportSelected(fixtures, targetBoard) {
   if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
-  const bt = $('importBoard').value;
+  const bt = targetBoard || $('importBoard').value;
   try {
-    const res = await api('/api/admin/import-selected', {
-      method: 'POST',
-      body: JSON.stringify({ board_type: bt, fixtures, only_missing: true }),
-    });
-    toast(`Import: ${res.added} added, ${res.skipped} skipped`, 'success');
+    const res = await api('/api/admin/import-selected', { method: 'POST', body: JSON.stringify({ board_type: bt, fixtures, only_missing: true }) });
+    toast(`${bt} Import: ${res.added} added, ${res.skipped} skipped`, 'success');
     $('importResults').innerHTML = '';
     await loadBoard(bt);
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ ALIASES ============ */
 async function loadAliases() {
   try {
     const rows = await api('/api/admin/aliases');
     $('aliasesList').innerHTML = rows.length ? rows.map(r => `
       <div class="alias-row">
-        <div>
-          <div class="local">${r.local_name}</div>
-          <div class="api">← ${r.api_name}</div>
-        </div>
+        <div><div class="local">${r.local_name}</div><div class="api">← ${r.api_name}</div></div>
         <button class="danger sm" onclick="deleteAlias(${r.id})">🗑</button>
       </div>`).join('') : '<div class="empty">Alias မရှိသေးပါ</div>';
   } catch (e) { toast(e.message, 'error'); }
@@ -1099,10 +997,7 @@ async function addAlias() {
   const localN = $('aliasLocal').value.trim();
   if (!apiN || !localN) { toast('နှစ်ခုလုံး ဖြည့်ပါ', 'error'); return; }
   try {
-    await api('/api/admin/aliases', {
-      method: 'POST',
-      body: JSON.stringify({ api_name: apiN, local_name: localN }),
-    });
+    await api('/api/admin/aliases', { method: 'POST', body: JSON.stringify({ api_name: apiN, local_name: localN }) });
     $('aliasApi').value = ''; $('aliasLocal').value = '';
     toast('Alias ထည့်ပြီးပါပြီ', 'success');
     loadAliases();
@@ -1118,7 +1013,6 @@ async function deleteAlias(id) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ SETTINGS ============ */
 async function loadSettings() {
   try {
     const s = await api('/api/admin/settings');
@@ -1131,13 +1025,7 @@ async function loadSettings() {
 
 async function saveApiConfig() {
   try {
-    await api('/api/admin/settings', {
-      method: 'POST',
-      body: JSON.stringify({
-        football_api_url: $('apiUrl').value.trim(),
-        football_api_key: $('apiKey').value.trim(),
-      }),
-    });
+    await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ football_api_url: $('apiUrl').value.trim(), football_api_key: $('apiKey').value.trim() }) });
     toast('API config သိမ်းပြီးပါပြီ', 'success');
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -1147,9 +1035,7 @@ async function sendNotify() {
   const m = $('notifMsg').value.trim();
   if (!m) { toast('Message ထည့်ပါ', 'error'); return; }
   try {
-    await api('/api/admin/notify', {
-      method: 'POST', body: JSON.stringify({ title: t, message: m }),
-    });
+    await api('/api/admin/notify', { method: 'POST', body: JSON.stringify({ title: t, message: m }) });
     $('notifMsg').value = '';
     toast('Notification ပို့ပြီးပါပြီ', 'success');
   } catch (e) { toast(e.message, 'error'); }
@@ -1167,21 +1053,17 @@ async function runCleanup() {
   try {
     const r = await api('/api/admin/cleanup-now', { method: 'POST' });
     const c = r.cleanup || {};
-    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.ledger_deleted || 0} ledger`, 'success');
+    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.goal_logs_deleted || 0} score logs`, 'success');
     loadSettings();
   } catch (e) { toast(e.message, 'error'); }
 }
-
-/* ============ TABS ============ */
-let currentTab = 'users';
-function currentTabIs(t) { return currentTab === t; }
 
 function switchTab(tab) {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
   if (tab === 'users') loadUsers();
-  else if (tab === 'board') { loadBoard(currentBoard); }
+  else if (tab === 'board') loadBoard(currentBoard);
   else if (tab === 'settle') loadPendingSlips();
   else if (tab === 'summary') loadSummary();
   else if (tab === 'statements') loadAdminStatements();
@@ -1189,17 +1071,12 @@ function switchTab(tab) {
   else if (tab === 'settings') loadSettings();
 }
 
-/* ============ SSE ============ */
 let sse = null;
 function connectSSE() {
   if (sse) return;
   sse = new EventSource('/api/events');
-  sse.addEventListener('board_updated', () => {
-    if (currentTab === 'board') loadBoard(currentBoard);
-  });
-  sse.addEventListener('slip_placed', () => {
-    if (currentTab === 'settle') loadPendingSlips();
-  });
+  sse.addEventListener('board_updated', () => { if (currentTab === 'board') loadBoard(currentBoard); });
+  sse.addEventListener('slip_placed', () => { if (currentTab === 'settle') loadPendingSlips(); });
   sse.addEventListener('slip_settled', () => {
     if (currentTab === 'settle') loadPendingSlips();
     if (currentTab === 'summary') loadSummary();
@@ -1214,15 +1091,12 @@ async function initAdmin() {
   connectSSE();
 }
 
-/* ============ INIT ============ */
 document.addEventListener('DOMContentLoaded', () => {
   $('adminLoginBtn').onclick = doAdminLogin;
   $('adminPin').onkeydown = e => { if (e.key === 'Enter') doAdminLogin(); };
   $('logoutBtn').onclick = doAdminLogout;
-
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 
-  // Users
   $('newUserBtn').onclick = openNewUserModal;
   $('saveUserBtn').onclick = saveNewUser;
   $('cancelUserBtn').onclick = () => $('userModal').classList.add('hidden');
@@ -1232,7 +1106,6 @@ document.addEventListener('DOMContentLoaded', () => {
   $('savePwBtn').onclick = doResetPw;
   $('cancelPwBtn').onclick = () => $('pwModal').classList.add('hidden');
 
-  // Board
   $('boardSelector').onchange = e => { currentBoard = e.target.value; renderBoard(); };
   $('saveRowBtn').onclick = saveRowEdit;
   $('cancelRowBtn').onclick = () => $('rowModal').classList.add('hidden');
@@ -1241,23 +1114,15 @@ document.addEventListener('DOMContentLoaded', () => {
   $('syncScoresBtn').onclick = syncScores;
   $('autoSettleBtn').onclick = () => autoSettleAll('autoSettleBtn');
 
-  // Settle
   $('refreshPendingBtn').onclick = loadPendingSlips;
   $('autoSettle2Btn').onclick = () => autoSettleAll('autoSettle2Btn');
   $('applyBdSettleBtn').onclick = applyBdSettle;
   $('cancelBdSettleBtn').onclick = () => $('bdSettleModal').classList.add('hidden');
 
-  // Summary/Statements
   $('refreshSummaryBtn').onclick = loadSummary;
   $('refreshStmtBtn').onclick = loadAdminStatements;
-
-  // Import
   $('importPreviewBtn').onclick = importPreview;
-
-  // Aliases
   $('aliasAddBtn').onclick = addAlias;
-
-  // Settings
   $('saveApiBtn').onclick = saveApiConfig;
   $('notifSendBtn').onclick = sendNotify;
   $('testPushBtn').onclick = testPush;
