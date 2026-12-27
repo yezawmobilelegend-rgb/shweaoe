@@ -128,7 +128,7 @@ class PgCursorWrapper:
         return self._cur.fetchone()
     def fetchall(self):
         return self._cur.fetchall()
-    @property
+@property
     def rowcount(self):
         return self._cur.rowcount
 
@@ -310,14 +310,25 @@ def require_user(request: Request) -> dict:
     return user
 
 
+def normalize_api_date(date_str: Optional[str]) -> Optional[str]:
+    """Convert supported UI date formats to the API's YYYY-MM-DD format. Slash dates are interpreted as MM/DD/YYYY first (e.g. 12/27/2026). DD/MM/YYYY remains accepted when the first interpretation is invalid. """
+    value = (date_str or "").strip()
+    if not value:
+        return None
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(value, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    raise HTTPException(status_code=400, detail="Date format မမှန်ပါ။ YYYY-MM-DD သို့မဟုတ် MM/DD/YYYY သုံးပါ။")
+
+
 def format_myanmar_date_label(date_str: str) -> str:
     try:
-        dt = datetime.strptime(date_str.strip(), "%Y-%m-%d")
-    except ValueError:
-        try:
-            dt = datetime.strptime(date_str.strip(), "%d/%m/%Y")
-        except ValueError:
-            dt = datetime.now()
+        normalized = normalize_api_date(date_str)
+        dt = datetime.strptime(normalized, "%Y-%m-%d") if normalized else datetime.now()
+    except (ValueError, HTTPException):
+        dt = datetime.now()
     return f"{dt.strftime('%d/%m/%Y')}({MYANMAR_DAYS[dt.weekday()]})"
 
 
@@ -460,22 +471,24 @@ def kickoff_to_mm(date_str: str) -> str:
         return "TBD"
 
 
-def _translate_team_name(conn, api_name: str) -> str:
-    if not api_name:
-        return api_name
-    row = conn.execute(
-        "SELECT local_name FROM team_aliases WHERE lower(api_name) = lower(?)",
-        (api_name.strip(),),
-    ).fetchone()
-    return row["local_name"] if row else api_name
+def _load_team_aliases(conn) -> dict:
+    """Load every team alias with one DB query for in-memory matching."""
+    rows = conn.execute("SELECT api_name, local_name FROM team_aliases").fetchall()
+    return {
+        str(row["api_name"]).strip().casefold(): str(row["local_name"])
+        for row in rows
+        if row.get("api_name") and row.get("local_name")
+    }
 
 
-async def _fetch_api_fixtures(
-    api_url: str,
-    api_key: str,
-    date: Optional[str] = None,
-    league_id: Optional[str] = None,
-) -> list:
+def _translate_team_name(alias_map: dict, api_name: str) -> str:
+    name = (api_name or "").strip()
+    if not name:
+        return name
+    return alias_map.get(name.casefold(), name)
+
+
+async def _fetch_api_fixtures( api_url: str, api_key: str, date: Optional[str] = None, league_id: Optional[str] = None, ) -> list:
     base = (api_url or "").strip().rstrip("/")
     if not base:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
@@ -488,8 +501,9 @@ async def _fetch_api_fixtures(
         base = f"{base}/fixtures"
 
     params = {}
-    if date:
-        params["date"] = date
+    normalized_date = normalize_api_date(date)
+    if normalized_date:
+        params["date"] = normalized_date
     if league_id:
         params["league"] = league_id
     if "api-sports.io" in base:
@@ -667,114 +681,17 @@ def init_db_sync():
     for attempt in range(2):
         try:
             with get_conn() as conn:
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS users (
-                        id SERIAL PRIMARY KEY,
-                        username TEXT UNIQUE NOT NULL,
-                        password_hash TEXT NOT NULL DEFAULT '',
-                        balance DOUBLE PRECISION NOT NULL DEFAULT 0,
-                        note TEXT NOT NULL DEFAULT ''
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS boards (
-                        board_type TEXT PRIMARY KEY,
-                        title TEXT NOT NULL,
-                        board_date TEXT NOT NULL,
-                        rules_text TEXT NOT NULL,
-                        is_locked INTEGER NOT NULL DEFAULT 0,
-                        lock_reason TEXT NOT NULL DEFAULT ''
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS board_rows (
-                        id SERIAL PRIMARY KEY,
-                        board_type TEXT NOT NULL,
-                        sort_order INTEGER NOT NULL DEFAULT 0,
-                        time_text TEXT NOT NULL DEFAULT '',
-                        hdp_text TEXT NOT NULL DEFAULT '-',
-                        home TEXT NOT NULL DEFAULT '',
-                        away TEXT NOT NULL DEFAULT '',
-                        away_hdp_text TEXT NOT NULL DEFAULT '-',
-                        ou_text TEXT NOT NULL DEFAULT '-',
-                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        home_score INTEGER,
-                        away_score INTEGER,
-                        is_finished INTEGER NOT NULL DEFAULT 0,
-                        slot_locked INTEGER NOT NULL DEFAULT 0,
-                        external_fixture_id TEXT NOT NULL DEFAULT ''
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS slips (
-                        id SERIAL PRIMARY KEY,
-                        user_id INTEGER NOT NULL DEFAULT 1,
-                        created_at TEXT NOT NULL,
-                        slip_type TEXT NOT NULL,
-                        stake DOUBLE PRECISION NOT NULL,
-                        bonus_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
-                        gross_payout DOUBLE PRECISION NOT NULL,
-                        tax_amount DOUBLE PRECISION NOT NULL,
-                        net_payout DOUBLE PRECISION NOT NULL,
-                        legs_json TEXT NOT NULL,
-                        status TEXT NOT NULL DEFAULT 'PENDING',
-                        praise_text TEXT NOT NULL DEFAULT '',
-                        settled_credited INTEGER NOT NULL DEFAULT 0,
-                        settled_at TEXT NOT NULL DEFAULT ''
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS ledger (
-                        id SERIAL PRIMARY KEY,
-                        user_id INTEGER NOT NULL,
-                        created_at TEXT NOT NULL,
-                        entry_type TEXT NOT NULL,
-                        amount DOUBLE PRECISION NOT NULL,
-                        balance_after DOUBLE PRECISION NOT NULL,
-                        detail TEXT NOT NULL
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS notifications (
-                        id SERIAL PRIMARY KEY,
-                        kind TEXT NOT NULL,
-                        title TEXT NOT NULL,
-                        message TEXT NOT NULL,
-                        logo_url TEXT NOT NULL DEFAULT '/static/logo.jpg',
-                        created_at TEXT NOT NULL
-                    )
-                """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS users ( id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL DEFAULT '', balance DOUBLE PRECISION NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '' ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS boards ( board_type TEXT PRIMARY KEY, title TEXT NOT NULL, board_date TEXT NOT NULL, rules_text TEXT NOT NULL, is_locked INTEGER NOT NULL DEFAULT 0, lock_reason TEXT NOT NULL DEFAULT '' ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS board_rows ( id SERIAL PRIMARY KEY, board_type TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, time_text TEXT NOT NULL DEFAULT '', hdp_text TEXT NOT NULL DEFAULT '-', home TEXT NOT NULL DEFAULT '', away TEXT NOT NULL DEFAULT '', away_hdp_text TEXT NOT NULL DEFAULT '-', ou_text TEXT NOT NULL DEFAULT '-', home_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90, away_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90, over_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90, under_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90, home_score INTEGER, away_score INTEGER, is_finished INTEGER NOT NULL DEFAULT 0, slot_locked INTEGER NOT NULL DEFAULT 0, external_fixture_id TEXT NOT NULL DEFAULT '' ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS slips ( id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, slip_type TEXT NOT NULL, stake DOUBLE PRECISION NOT NULL, bonus_amount DOUBLE PRECISION NOT NULL DEFAULT 0, gross_payout DOUBLE PRECISION NOT NULL, tax_amount DOUBLE PRECISION NOT NULL, net_payout DOUBLE PRECISION NOT NULL, legs_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'PENDING', praise_text TEXT NOT NULL DEFAULT '', settled_credited INTEGER NOT NULL DEFAULT 0, settled_at TEXT NOT NULL DEFAULT '' ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS ledger ( id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, entry_type TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, balance_after DOUBLE PRECISION NOT NULL, detail TEXT NOT NULL ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS notifications ( id SERIAL PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, logo_url TEXT NOT NULL DEFAULT '/static/logo.jpg', created_at TEXT NOT NULL ) """)
                 conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS push_subscriptions (
-                        id SERIAL PRIMARY KEY,
-                        endpoint TEXT UNIQUE NOT NULL,
-                        p256dh TEXT NOT NULL,
-                        auth TEXT NOT NULL,
-                        user_id INTEGER,
-                        created_at TEXT NOT NULL
-                    )
-                """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS push_subscriptions ( id SERIAL PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, user_id INTEGER, created_at TEXT NOT NULL ) """)
                 conn.execute("CREATE TABLE IF NOT EXISTS admin_sessions (token TEXT PRIMARY KEY, expires_at TEXT NOT NULL)")
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS user_sessions (
-                        token TEXT PRIMARY KEY,
-                        user_id INTEGER NOT NULL,
-                        created_at TEXT NOT NULL,
-                        expires_at TEXT NOT NULL
-                    )
-                """)
-                conn.execute("""
-                    CREATE TABLE IF NOT EXISTS team_aliases (
-                        id SERIAL PRIMARY KEY,
-                        local_name TEXT UNIQUE NOT NULL,
-                        api_name TEXT NOT NULL,
-                        created_at TEXT NOT NULL DEFAULT ''
-                    )
-                """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS user_sessions ( token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL ) """)
+                conn.execute(""" CREATE TABLE IF NOT EXISTS team_aliases ( id SERIAL PRIMARY KEY, local_name TEXT UNIQUE NOT NULL, api_name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '' ) """)
                 conn.execute("ALTER TABLE slips ADD COLUMN IF NOT EXISTS settled_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE boards ADD COLUMN IF NOT EXISTS is_locked INTEGER NOT NULL DEFAULT 0")
@@ -1411,12 +1328,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             record_ledger(conn, user_id, "MIX_CASHBACK_CREDIT", cashback_amt, "MIX Slip 5% Cashback (immediate)")
 
         cur = conn.execute(
-            """
-            INSERT INTO slips
-            (user_id, created_at, slip_type, stake, bonus_amount, gross_payout, tax_amount, net_payout, legs_json, status, praise_text, settled_credited)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', '', 0)
-            RETURNING id
-            """,
+            """ INSERT INTO slips (user_id, created_at, slip_type, stake, bonus_amount, gross_payout, tax_amount, net_payout, legs_json, status, praise_text, settled_credited) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', '', 0) RETURNING id """,
             (user_id, now_str(), slip_type, stake, cashback_amt, gross_amt, tax_amt, net_amt, json.dumps(legs_dict, ensure_ascii=False)),
         )
         slip_id = int(cur.fetchone()["id"])
@@ -1470,16 +1382,37 @@ async def api_sync_scores(_: None = Depends(require_admin)):
     raw_fixtures = await _fetch_api_fixtures(api_url, api_key)
     updated, settled_total = 0, 0
     with get_conn() as conn:
+        # One read for all aliases and one read for all board rows; matching below
+        # happens entirely in memory rather than issuing queries per fixture.
+        alias_map = _load_team_aliases(conn)
+        board_rows = conn.execute("SELECT * FROM board_rows").fetchall()
+        rows_by_fixture_id = {}
+        rows_by_teams = {}
+        for board_row in board_rows:
+            row_dict = dict(board_row)
+            fixture_id = str(row_dict.get("external_fixture_id") or "").strip()
+            if fixture_id:
+                rows_by_fixture_id.setdefault(fixture_id, []).append(row_dict)
+            team_key = (
+                str(row_dict.get("home") or "").strip().casefold(),
+                str(row_dict.get("away") or "").strip().casefold(),
+            )
+            if all(team_key):
+                rows_by_teams.setdefault(team_key, []).append(row_dict)
+
         for raw_fx in raw_fixtures:
             fx = normalize_fixture(raw_fx)
             if fx["home_score"] is None or fx["away_score"] is None:
                 continue
             finished = 1 if fx["finished"] else 0
-            matched_rows = []
-            if fx["id"]:
-                matched_rows = conn.execute("SELECT * FROM board_rows WHERE external_fixture_id = ?", (fx["id"],)).fetchall()
+            matched_rows = rows_by_fixture_id.get(fx["id"], []) if fx["id"] else []
             if not matched_rows and fx["home"] and fx["away"]:
-                matched_rows = conn.execute("SELECT * FROM board_rows WHERE home = ? AND away = ?", (fx["home"], fx["away"])).fetchall()
+                home_local = _translate_team_name(alias_map, fx["home"])
+                away_local = _translate_team_name(alias_map, fx["away"])
+                team_key = (home_local.casefold(), away_local.casefold())
+                matched_rows = rows_by_teams.get(team_key, [])
+                if not matched_rows:
+                    matched_rows = rows_by_teams.get((fx["home"].casefold(), fx["away"].casefold()), [])
             for r in matched_rows:
                 conn.execute(
                     "UPDATE board_rows SET home_score = ?, away_score = ?, is_finished = ? WHERE id = ?",
@@ -1576,7 +1509,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
         board = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
         if not board:
             raise HTTPException(status_code=404, detail="Board not found")
-        board_date = (payload.board_date or board["board_date"]).strip()
+        board_date = normalize_api_date(payload.board_date or board["board_date"])
         rules_text = payload.rules_text if payload.rules_text is not None else board["rules_text"]
         conn.execute("UPDATE boards SET board_date = ?, rules_text = ?, is_locked = 0, lock_reason = '' WHERE board_type = ?", (board_date, rules_text, bt))
         if bt == "BD" and payload.slot_time:
@@ -2031,6 +1964,7 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
     raw_fixtures = await _fetch_api_fixtures(api_url, api_key, payload.date, payload.league_id)
     out = []
     with get_conn() as conn:
+        alias_map = _load_team_aliases(conn)
         existing_ids = {
             str(r["external_fixture_id"])
             for r in conn.execute("SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''", (bt,)).fetchall()
@@ -2041,8 +1975,8 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
                 continue
             out.append({
                 "id": fx["id"], "home_api": fx["home"], "away_api": fx["away"],
-                "home_local": _translate_team_name(conn, fx["home"]),
-                "away_local": _translate_team_name(conn, fx["away"]),
+                "home_local": _translate_team_name(alias_map, fx["home"]),
+                "away_local": _translate_team_name(alias_map, fx["away"]),
                 "time": kickoff_to_mm(fx["date"]), "finished": fx["finished"],
                 "home_score": fx["home_score"], "away_score": fx["away_score"],
                 "already_imported": fx["id"] in existing_ids,
@@ -2060,6 +1994,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
         raise HTTPException(status_code=400, detail="ရွေးထားသော ပွဲစဉ် မရှိပါ။")
     added_rows, skipped = [], 0
     with get_conn() as conn:
+        alias_map = _load_team_aliases(conn)
         existing_ids = {
             str(r["external_fixture_id"])
             for r in conn.execute("SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''", (bt,)).fetchall()
@@ -2072,8 +2007,8 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             if payload.only_missing and ext_id in existing_ids:
                 skipped += 1
                 continue
-            home_local = _translate_team_name(conn, str(fx.get("home_api") or "").strip()) or "(Home)"
-            away_local = _translate_team_name(conn, str(fx.get("away_api") or "").strip()) or "(Away)"
+            home_local = _translate_team_name(alias_map, str(fx.get("home_api") or "").strip()) or "(Home)"
+            away_local = _translate_team_name(alias_map, str(fx.get("away_api") or "").strip()) or "(Away)"
             kickoff = str(fx.get("time") or "TBD").strip() or "TBD"
             max_ord += 1
             cur = conn.execute(
@@ -2441,7 +2376,7 @@ def flet_main(page):
                         [
                             ft.Text(match.time, size=16, weight=ft.FontWeight.BOLD, color="#F5B041"),
                             ft.Text(
-                                f"{match.home_team}  vs  {match.away_team}",
+                                f"{match.home_team} vs {match.away_team}",
                                 size=15,
                                 weight=ft.FontWeight.BOLD,
                                 color=ft.Colors.WHITE,
