@@ -484,27 +484,22 @@ async def _fetch_api_fixtures(
     """
     Fetch fixtures from Football API with proper timeout, retries, and parameters.
     """
-    # Normalize base URL
     base = (api_url or "").strip().rstrip("/")
     if not base:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
     if not base.startswith(("http://", "https://")):
         base = f"https://{base}"
 
-    # Ensure endpoint
     if "api-sports.io" in base and "/fixtures" not in base:
         base = f"{base}/fixtures"
     elif not base.endswith("/fixtures") and "api-sports.io" not in base:
-        # For generic providers, assume /fixtures path
         base = f"{base}/fixtures"
 
-    # Query parameters
     params = {}
     if date:
         params["date"] = date
     if league_id:
         params["league"] = league_id
-    # Optional: set timezone for Myanmar (UTC+6:30)
     params["timezone"] = "Asia/Yangon"
 
     headers = {
@@ -514,7 +509,6 @@ async def _fetch_api_fixtures(
     if api_key:
         headers["x-apisports-key"] = api_key.strip()
 
-    # Retry configuration
     max_retries = 2
     last_error = None
 
@@ -531,7 +525,7 @@ async def _fetch_api_fixtures(
         except httpx.TimeoutException as e:
             last_error = f"Timeout: {e}"
             if attempt < max_retries:
-                await asyncio.sleep(2 ** attempt)  # exponential backoff
+                await asyncio.sleep(2 ** attempt)
                 continue
             raise HTTPException(
                 status_code=504,
@@ -548,7 +542,6 @@ async def _fetch_api_fixtures(
             )
 
         if resp.status_code >= 400:
-            # Don't retry on client errors (4xx)
             detail = f"API HTTP {resp.status_code}: {resp.text[:300]}"
             raise HTTPException(status_code=resp.status_code, detail=detail)
 
@@ -557,7 +550,6 @@ async def _fetch_api_fixtures(
         except Exception:
             raise HTTPException(status_code=502, detail=f"API JSON မမှန်ပါ: {resp.text[:200]}")
 
-        # Check API-level errors
         if isinstance(data, dict) and data.get("errors"):
             err_txt = json.dumps(data["errors"], ensure_ascii=False)
             raise HTTPException(status_code=400, detail=f"Football API error: {err_txt}")
@@ -2250,6 +2242,9 @@ def flet_main(page: ft.Page):
         render_all()
 
     def place_bet():
+        # FIX: nonlocal declaration must be at the very top of the function
+        nonlocal balance
+
         if len(selections) < 3:
             warning_text.value = "⚠️ အနည်းဆုံး ၃ သင်း ရွေးပါ"
             warning_text.color = "#E74C3C"
@@ -2269,7 +2264,6 @@ def flet_main(page: ft.Page):
             show_snack("လက်ကျန်ငွေ မလုံလောက်ပါ။")
             return
 
-        nonlocal balance
         balance -= stake
         balance_text.value = f"{balance:,} Ks"
         selections.clear()
