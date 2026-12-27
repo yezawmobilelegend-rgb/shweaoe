@@ -330,7 +330,6 @@ def _extract_line_and_team(text: str) -> tuple:
     t = " ".join((text or "").strip().split())
     if not t:
         return "", "-"
-    # Match trailing or leading handicap like 1+20, -60, 0-50, 2+80
     m_end = re.match(r"^(.*?)\s*[\(\[]?(\d*[+-]\d+|\d+)[\)\]]?$", t)
     if m_end and m_end.group(1).strip():
         return m_end.group(1).strip(), m_end.group(2).strip()
@@ -479,18 +478,46 @@ def _translate_team_name(conn, api_name: str) -> str:
 async def _fetch_api_fixtures(api_url: str, api_key: str,
                                date: Optional[str] = None,
                                league_id: Optional[str] = None) -> list:
-    url = api_url
+    url = (api_url or "").strip().rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        url = f"https://{url}"
+    if "api-sports.io" in url and "/fixtures" not in url:
+        url = f"{url}/fixtures"
     if date and "date=" not in url and "from=" not in url:
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}date={date}"
     if league_id and "league=" not in url:
         sep = "&" if "?" in url else "?"
         url = f"{url}{sep}league={league_id}"
-    headers = {"x-apisports-key": api_key} if api_key else {}
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.get(url, headers=headers)
-        resp.raise_for_status()
+
+    headers = {"x-apisports-key": api_key.strip()} if api_key else {}
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.get(url, headers=headers)
+    except httpx.HTTPError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"API ချိတ်ဆက်မှု မအောင်မြင်ပါ: {type(e).__name__}: {e}",
+        )
+
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=resp.status_code,
+            detail=f"API HTTP {resp.status_code}: {resp.text[:300]}",
+        )
+
+    try:
         data = resp.json()
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail=f"API JSON မမှန်ပါ: {resp.text[:200]}",
+        )
+
+    if isinstance(data, dict) and data.get("errors"):
+        err_txt = json.dumps(data["errors"], ensure_ascii=False)
+        raise HTTPException(status_code=400, detail=f"Football API error: {err_txt}")
+
     raw = data.get("response") or data.get("fixtures") or data if isinstance(data, dict) else data
     if not isinstance(raw, list):
         raise HTTPException(status_code=400, detail="API response format မကိုက်ညီပါ။")
@@ -1481,7 +1508,6 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
         if not row:
             raise HTTPException(status_code=404, detail="Row not found")
         fields = payload.model_dump(exclude_none=True)
-        # Normalize empty handicap/OU strings to "-" so unfilled sides show no line
         for _k in ("hdp_text", "away_hdp_text", "ou_text"):
             if _k in fields and str(fields[_k]).strip() == "":
                 fields[_k] = "-"
