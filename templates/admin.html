@@ -1000,11 +1000,20 @@ async function importPreview() {
   const lg = $('importLeague').value.trim() || null;
   $('importResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
   try {
-    const res = await api('/api/admin/import-preview', {
+    const resp = await fetch('/api/admin/import-preview', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({ board_type: bt, date: dt, league_id: lg }),
     });
-    if (!res.fixtures.length) {
+    const text = await resp.text();
+    let res = {};
+    try { res = JSON.parse(text); } catch (_) {}
+    if (!resp.ok) {
+      const detail = res.detail || res.message || text || `HTTP ${resp.status}`;
+      throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+    }
+    if (!res.fixtures || !res.fixtures.length) {
       $('importResults').innerHTML = '<div class="empty">ပွဲစဉ် မတွေ့ပါ</div>';
       return;
     }
@@ -1033,11 +1042,11 @@ async function importPreview() {
       const chosen = Array.from(chks).map(c => res.fixtures[Number(c.dataset.idx)]);
       doImportSelected(chosen);
     };
-  } catch (e) {
-    $('importResults').innerHTML = `<div class="empty" style="color:var(--red)">${e.message}</div>`;
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : String(err);
+    $('importResults').innerHTML = `<div class="empty" style="color:#f87171;text-align:left;white-space:pre-wrap;word-break:break-word">Error: ${msg}</div>`;
   }
 }
-
 async function doImportSelected(fixtures) {
   if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
   const bt = $('importBoard').value;
