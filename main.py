@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
 
-import flet as ft
 import httpx
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -79,6 +78,7 @@ ADMIN_SESSION_DAYS = 90
 _ADMIN_TOKENS: set = set()
 _subscribers: set = set()
 INSTANCE_ID = secrets.token_hex(4)
+_DB_READY = threading.Event()
 
 MYANMAR_DAYS = [
     "တနင်္လာနေ့", "အင်္ဂါနေ့", "ဗုဒ္ဓဟူးနေ့", "ကြာသပတေးနေ့",
@@ -105,19 +105,16 @@ TEMPLATES_DIR.mkdir(exist_ok=True)
 
 
 # ============================================================
-# DATABASE
+# DATABASE (Non-blocking startup + connect_timeout=8)
 # ============================================================
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-if not DATABASE_URL:
-    raise RuntimeError(
-        "DATABASE_URL environment variable is required. "
-        "Set your Supabase PostgreSQL Connection Pooler URI in Render Environment."
-    )
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
 
 
 def _ensure_sslmode(url: str) -> str:
+    if not url:
+        return ""
     if "sslmode=" in url:
         return url
     sep = "&" if "?" in url else "?"
@@ -154,10 +151,12 @@ class PgConnWrapper:
 
 @contextmanager
 def get_conn():
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL environment variable is missing on Render.")
     raw = psycopg2.connect(
         _ensure_sslmode(DATABASE_URL),
         cursor_factory=RealDictCursor,
-        connect_timeout=15,
+        connect_timeout=8,
     )
     conn = PgConnWrapper(raw)
     try:
@@ -171,7 +170,7 @@ def get_conn():
 
 
 # ============================================================
-# PWA ICONS + MANIFEST + MIDDLEWARE
+# PWA ICONS (Run in background, not blocking port)
 # ============================================================
 def ensure_pwa_icons():
     src = STATIC_DIR / "logo.jpg"
@@ -184,12 +183,8 @@ def ensure_pwa_icons():
             img = Image.open(src).convert("RGBA")
             img = img.resize((size, size), Image.LANCZOS)
             img.save(out, format="PNG")
-            print(f"Generated PWA icon: {out.name}")
-    except Exception as e:
-        print("PWA icon generation skipped:", e)
-
-
-ensure_pwa_icons()
+    except Exception:
+        pass
 
 
 @app.get("/static/manifest.json")
@@ -487,7 +482,6 @@ async def _fetch_api_fixtures(
     if not base.startswith(("http://", "https://")):
         base = f"https://{base}"
 
-    # Endpoint အလိုအလျောက် ဖြည့်ခြင်း
     if "api-sports.io" in base and "/fixtures" not in base:
         base = f"{base}/fixtures"
     elif "rapidapi.com" in base and "/fixtures" not in base:
@@ -514,7 +508,6 @@ async def _fetch_api_fixtures(
         else:
             headers["x-apisports-key"] = key_clean
 
-    # အများဆုံး ၁၂ စက္ကန့်သာ စောင့်မည် (Render 502 Bad Gateway မတက်စေရန်)
     timeout = httpx.Timeout(connect=5.0, read=12.0, write=5.0, pool=5.0)
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -610,8 +603,7 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str) -> 
     dead = []
     try:
         vapid_obj = Vapid.from_pem(private_key.encode("utf-8"))
-    except Exception as e:
-        print("VAPID parse error:", repr(e))
+    except Exception:
         return 0, []
     for sub in subs:
         try:
@@ -630,8 +622,8 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str) -> 
             code = getattr(getattr(e, "response", None), "status_code", None)
             if code in (404, 410):
                 dead.append(sub["endpoint"])
-        except Exception as e:
-            print("Push send error:", repr(e))
+        except Exception:
+            pass
     return sent, dead
 
 
@@ -651,8 +643,8 @@ async def broadcast_push(title: str, message: str):
             with get_conn() as conn:
                 for ep in dead:
                     conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (ep,))
-    except Exception as e:
-        print("Push broadcast error:", repr(e))
+    except Exception:
+        pass
 
 
 async def broadcast_event(event: str, data: dict = None):
@@ -668,12 +660,11 @@ async def broadcast_event(event: str, data: dict = None):
 
 
 # ============================================================
-# DB INIT
+# DB INIT (Runs in background AFTER port opens)
 # ============================================================
-def init_db():
+def init_db_sync():
     today_str = datetime.now().strftime("%Y-%m-%d")
-    last_err = None
-    for attempt in range(3):
+    for attempt in range(2):
         try:
             with get_conn() as conn:
                 conn.execute("""
@@ -850,17 +841,17 @@ def init_db():
                         conn, "SYSTEM", "ရွှေအိုး Board",
                         f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
                     )
+            _DB_READY.set()
             return
         except Exception as e:
-            last_err = e
+            print("init_db attempt failed:", repr(e), flush=True)
             time.sleep(2)
-    raise RuntimeError(f"Database initialization failed: {last_err}")
+    _DB_READY.set()
 
 
-init_db()
-
-
-async def periodic_cleanup_loop():
+async def background_init_and_cleanup():
+    ensure_pwa_icons()
+    await asyncio.to_thread(init_db_sync)
     while True:
         try:
             with get_conn() as conn:
@@ -868,13 +859,13 @@ async def periodic_cleanup_loop():
                 if res["slips_deleted"] > 0:
                     await broadcast_event("board_updated", {"cleanup": res})
         except Exception as e:
-            print("Cleanup loop error:", e)
+            print("Cleanup loop error:", repr(e), flush=True)
         await asyncio.sleep(3600)
 
 
 @app.on_event("startup")
 async def startup_event():
-    asyncio.create_task(periodic_cleanup_loop())
+    asyncio.create_task(background_init_and_cleanup())
 
 
 # ============================================================
@@ -998,7 +989,11 @@ def user_portal():
 
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health_check():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "db_configured": bool(DATABASE_URL),
+        "db_ready": _DB_READY.is_set(),
+    }
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -2167,7 +2162,7 @@ async def api_diagnose_football(_: None = Depends(require_admin)):
 
 
 # ============================================================
-# FLET UI (Merged intact from flet_framework.txt)
+# FLET UI (Lazy import ft so server starts fast)
 # ============================================================
 @dataclass
 class MatchItem:
@@ -2189,7 +2184,9 @@ class BetSelection:
     line_value: str
 
 
-def flet_main(page: ft.Page):
+def flet_main(page):
+    import flet as ft
+
     page.title = "Shwe Oe - 555 Mix & BD Board"
     page.theme_mode = ft.ThemeMode.DARK
     page.bgcolor = "#0F1722"
@@ -2203,7 +2200,6 @@ def flet_main(page: ft.Page):
     active_tab_index = 0
     is_admin_mode = False
 
-    # Dynamic Match List
     matches: List[MatchItem] = [
         MatchItem(
             match_id="M1",
@@ -2237,7 +2233,6 @@ def flet_main(page: ft.Page):
         ),
     ]
 
-    # Refs for UI updates
     match_list_col = ft.Column(spacing=12)
     slip_count_text = ft.Text("ရွေးထားသော ပွဲစဉ် 0/7", size=15, weight=ft.FontWeight.BOLD)
     slip_details_col = ft.Column(spacing=6)
@@ -2282,7 +2277,6 @@ def flet_main(page: ft.Page):
                 line_value=line_val.strip(),
             )
         )
-        expanded_match_id = None
         render_all()
 
     def remove_selection(match_id: str):
@@ -2291,11 +2285,9 @@ def flet_main(page: ft.Page):
 
     def clear_all():
         selections.clear()
-        expanded_match_id = None
         render_all()
 
     def place_bet():
-        # FIX: nonlocal declaration at the very top of the function
         nonlocal balance
 
         if len(selections) < 3:
@@ -2365,8 +2357,6 @@ def flet_main(page: ft.Page):
 
         active_label, active_val, active_color = tab_configs[active_tab_index]
         has_active_val = bool(active_val and active_val.strip())
-
-        current_sel = get_selection(match.match_id)
 
         return ft.Container(
             content=ft.Column(
@@ -2507,34 +2497,10 @@ def flet_main(page: ft.Page):
 
         admin_cards = []
         for m in matches:
-            home_in = ft.TextField(
-                label="အိမ်ကွင်း ကြေး",
-                value=m.home_line or "",
-                dense=True,
-                width=110,
-                text_size=12,
-            )
-            away_in = ft.TextField(
-                label="အဝေးကွင်း ကြေး",
-                value=m.away_line or "",
-                dense=True,
-                width=110,
-                text_size=12,
-            )
-            over_in = ft.TextField(
-                label="ဂိုးပေါင်းအပေါ်",
-                value=m.over_line or "",
-                dense=True,
-                width=110,
-                text_size=12,
-            )
-            under_in = ft.TextField(
-                label="ဂိုးပေါင်းအောက်",
-                value=m.under_line or "",
-                dense=True,
-                width=110,
-                text_size=12,
-            )
+            home_in = ft.TextField(label="အိမ်ကွင်း ကြေး", value=m.home_line or "", dense=True, width=110, text_size=12)
+            away_in = ft.TextField(label="အဝေးကွင်း ကြေး", value=m.away_line or "", dense=True, width=110, text_size=12)
+            over_in = ft.TextField(label="ဂိုးပေါင်းအပေါ်", value=m.over_line or "", dense=True, width=110, text_size=12)
+            under_in = ft.TextField(label="ဂိုးပေါင်းအောက်", value=m.under_line or "", dense=True, width=110, text_size=12)
 
             def save_admin(e, item=m, hi=home_in, ai=away_in, oi=over_in, ui=under_in):
                 item.home_line = hi.value.strip() or None
@@ -2551,12 +2517,7 @@ def flet_main(page: ft.Page):
                             ft.Text(f"{m.time} | {m.home_team} vs {m.away_team}", weight=ft.FontWeight.BOLD),
                             ft.Row([home_in, away_in], spacing=8),
                             ft.Row([over_in, under_in], spacing=8),
-                            ft.ElevatedButton(
-                                "သိမ်းမည်",
-                                icon=ft.Icons.SAVE,
-                                on_click=save_admin,
-                                height=36,
-                            ),
+                            ft.ElevatedButton("သိမ်းမည်", icon=ft.Icons.SAVE, on_click=save_admin, height=36),
                         ],
                         spacing=6,
                     ),
@@ -2596,18 +2557,8 @@ def flet_main(page: ft.Page):
                 ft.Container(
                     content=ft.Row(
                         [
-                            ft.Text(
-                                f"• {s.match_label} — [{s.bet_type}: {s.line_value}]",
-                                size=12,
-                                color=ft.Colors.WHITE,
-                                expand=True,
-                            ),
-                            ft.IconButton(
-                                icon=ft.Icons.CLOSE,
-                                icon_size=16,
-                                icon_color="#E74C3C",
-                                on_click=lambda e, mid=s.match_id: remove_selection(mid),
-                            ),
+                            ft.Text(f"• {s.match_label} — [{s.bet_type}: {s.line_value}]", size=12, color=ft.Colors.WHITE, expand=True),
+                            ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, icon_color="#E74C3C", on_click=lambda e, mid=s.match_id: remove_selection(mid)),
                         ]
                     ),
                     bgcolor="#192434",
@@ -2621,6 +2572,11 @@ def flet_main(page: ft.Page):
             warning_text.color = "#E74C3C"
 
         page.update()
+
+    def toggle_admin():
+        nonlocal is_admin_mode
+        is_admin_mode = not is_admin_mode
+        render_all()
 
     header = ft.Container(
         content=ft.Row(
@@ -2653,11 +2609,6 @@ def flet_main(page: ft.Page):
         padding=ft.padding.symmetric(horizontal=14, vertical=12),
     )
 
-    def toggle_admin():
-        nonlocal is_admin_mode
-        is_admin_mode = not is_admin_mode
-        render_all()
-
     nav_bar = ft.Container(
         content=ft.Row(
             [
@@ -2683,11 +2634,7 @@ def flet_main(page: ft.Page):
                 ft.Row(
                     [
                         slip_count_text,
-                        ft.OutlinedButton(
-                            "ရှင်းမည်",
-                            style=ft.ButtonStyle(color=ft.Colors.WHITE),
-                            on_click=lambda e: clear_all(),
-                        ),
+                        ft.OutlinedButton("ရှင်းမည်", style=ft.ButtonStyle(color=ft.Colors.WHITE), on_click=lambda e: clear_all()),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
@@ -2696,11 +2643,7 @@ def flet_main(page: ft.Page):
                         stake_input,
                         ft.ElevatedButton(
                             content=ft.Text("မည်သေးပါ", weight=ft.FontWeight.BOLD),
-                            style=ft.ButtonStyle(
-                                bgcolor="#2C3E50",
-                                color=ft.Colors.WHITE,
-                                shape=ft.RoundedRectangleBorder(radius=8),
-                            ),
+                            style=ft.ButtonStyle(bgcolor="#2C3E50", color=ft.Colors.WHITE, shape=ft.RoundedRectangleBorder(radius=8)),
                             height=48,
                             on_click=lambda e: place_bet(),
                         ),
@@ -2717,11 +2660,7 @@ def flet_main(page: ft.Page):
         border=ft.border.only(top=ft.BorderSide(1, "#1E6F50")),
     )
 
-    body_container = ft.Container(
-        content=match_list_col,
-        padding=14,
-        expand=True,
-    )
+    body_container = ft.Container(content=match_list_col, padding=14, expand=True)
 
     page.add(
         ft.Column(
