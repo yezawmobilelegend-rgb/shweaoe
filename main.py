@@ -267,9 +267,6 @@ def add_days_ymd(date_ymd: str, days: int) -> str:
 
 
 def is_past_board_closing(board_date: Optional[str], now_dt: Optional[datetime] = None) -> bool:
-    """
-    Import လုပ်ထားသော board_date ၏ မြန်မာအချိန် ည 11:00 (23:00 MMT) ကို ပိတ်ချိန်အဖြစ် သတ်မှတ်သည်။
-    """
     dt = now_dt or datetime.now(MMT_TZ)
     norm = normalize_api_date(board_date) or dt.strftime("%Y-%m-%d")
     try:
@@ -504,9 +501,6 @@ def _build_league_label(country: str, name: str) -> str:
 
 
 def kickoff_to_mm_parts(date_str: str) -> tuple:
-    """
-    ISO date string -> (match_date_mmt 'YYYY-MM-DD', time_mmt 'HH:MM', kickoff_iso_mmt)
-    """
     raw = str(date_str or "").strip()
     if not raw:
         return "", "TBD", ""
@@ -801,10 +795,10 @@ def init_db_sync():
                         away TEXT NOT NULL DEFAULT '',
                         away_hdp_text TEXT NOT NULL DEFAULT '-',
                         ou_text TEXT NOT NULL DEFAULT '-',
-                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
-                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
+                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
+                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
+                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
                         home_score INTEGER,
                         away_score INTEGER,
                         is_finished INTEGER NOT NULL DEFAULT 0,
@@ -914,10 +908,14 @@ def init_db_sync():
                 ]:
                     conn.execute(f"ALTER TABLE slips ADD COLUMN IF NOT EXISTS {col} {ddl}")
 
-                # Backfill old board_rows match_date if empty
+                # Backfill old board_rows match_date & normalize odds to 2.0 (Myanmar manual odds mode)
                 conn.execute(
                     "UPDATE board_rows SET match_date = (SELECT board_date FROM boards WHERE boards.board_type = board_rows.board_type) "
                     "WHERE (match_date IS NULL OR match_date = '') AND time_text <> ''"
+                )
+                conn.execute(
+                    "UPDATE board_rows SET home_odds = 2.0, away_odds = 2.0, over_odds = 2.0, under_odds = 2.0 "
+                    "WHERE home_odds <> 2.0 OR away_odds <> 2.0 OR over_odds <> 2.0 OR under_odds <> 2.0"
                 )
 
                 conn.execute(
@@ -1254,7 +1252,6 @@ def api_notifications(request: Request, limit: int = 20):
     uid = int(user["id"]) if user else None
     with get_conn() as conn:
         cleanup_old_records(conn)
-        # User ဘက်သို့ Admin-only (မောင်းရောက်/BD ရောက်) များ လုံးဝ မပို့ရန် is_admin = 0 ကိုသာ စစ်သည်
         if uid is not None:
             rows = conn.execute(
                 "SELECT * FROM notifications WHERE is_admin = 0 AND (user_id IS NULL OR user_id = ?) ORDER BY id DESC LIMIT ?",
@@ -1483,6 +1480,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
                 ).fetchone()
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
+                leg["odds"] = 2.0
                 if not leg.get("hdp_text"):
                     leg["hdp_text"] = r["hdp_text"] or "-"
                 if not leg.get("away_hdp_text"):
@@ -1508,6 +1506,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             board_date = normalize_api_date(board["board_date"]) if board else now_mmt.strftime("%Y-%m-%d")
             if is_past_board_closing(board_date, now_mmt):
                 raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
+            leg["odds"] = DEFAULT_BD_ODDS
             if not leg.get("hdp_text"):
                 leg["hdp_text"] = row["hdp_text"] or "-"
             if not leg.get("away_hdp_text"):
@@ -1516,8 +1515,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
                 leg["ou_text"] = row["ou_text"] or "-"
             if (board and int(board["is_locked"]) == 1) or (row and int(row["slot_locked"]) == 1):
                 raise HTTPException(status_code=423, detail="ကြေး update ဖြစ်နေ၍ ခဏတာ တင်မရသေးပါ။")
-            odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
-            payout = yz_calc_bd_payout(stake, odds, "WIN", 0.0)
+            payout = yz_calc_bd_payout(stake, DEFAULT_BD_ODDS, "WIN", 0.0)
             cashback_amt = 0.0
             gross_amt, tax_amt, net_amt = payout["gross"], payout["tax"], payout["net"]
             slip_type = "BD"
@@ -1542,7 +1540,6 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         slip_id = int(cur.fetchone()["id"])
         record_ledger(conn, user_id, "SLIP_CREATED", 0.0, f"Slip #{slip_id} ({slip_type}) placed")
 
-        # === ပြင်ဆင်ခြင်း ၃: Admin ဆီသို့ ချက်ချင်း Notification တက်စေရန် (User ဘက်တွင် Hide) ===
         if slip_type == "MIX":
             admin_title = "မောင်းရောက်နေတယ်"
         else:
@@ -1719,7 +1716,7 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, hdp_text, home, away, away_hdp_text, ou_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, hdp_text, home, away, away_hdp_text, ou_text, home_odds, away_odds, over_odds, under_odds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2.0, 2.0, 2.0, 2.0) RETURNING id",
                 (bt, max_ord + i + 1, payload.time_text.strip(), md, p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
             added_rows.append(int(cur.fetchone()["id"]))
@@ -1858,6 +1855,15 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                     (json.dumps(legs, ensure_ascii=False), payout["subtotal"], payout["tax"], net, praise, now_str(), slip_id),
                 )
                 result = {"ok": True, "status": "WIN", "net_payout": net, "praise": praise}
+            elif new_status == "DRAW":
+                if credited == 0:
+                    conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (stake, user_id))
+                    record_ledger(conn, user_id, "MIX_DRAW_REFUND", stake, f"Slip #{slip_id} MIX draw refund")
+                conn.execute(
+                    "UPDATE slips SET status='DRAW', legs_json=?, gross_payout=?, tax_amount=0, net_payout=?, settled_credited=1, settled_at=? WHERE id=?",
+                    (json.dumps(legs, ensure_ascii=False), stake, stake, now_str(), slip_id),
+                )
+                result = {"ok": True, "status": "DRAW", "net_payout": stake}
             else:
                 conn.execute(
                     "UPDATE slips SET status=?, legs_json=?, settled_credited=0, settled_at=? WHERE id=?",
@@ -1866,7 +1872,6 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                 result = {"ok": True, "status": new_status}
         else:
             leg = legs[0]
-            odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
             pct_val = float(leg.get("pct") or 0.0)
             leg_outcome = (leg.get("outcome") or "").upper()
             if new_status == "WIN":
@@ -1887,7 +1892,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                 )
                 result = {"ok": True, "status": "PENDING"}
             else:
-                payout = yz_calc_bd_payout(stake, odds, outcome_for_calc, pct_val)
+                payout = yz_calc_bd_payout(stake, DEFAULT_BD_ODDS, outcome_for_calc, pct_val)
                 final_status, net = payout["outcome"], payout["net"]
                 if final_status in ("WIN", "WIN_PCT"):
                     if credited == 0:
@@ -2227,7 +2232,6 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
     norm_date = normalize_api_date(payload.date) or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
     next_date = add_days_ymd(norm_date, 1)
 
-    # မြန်မာရက်စွဲ norm_date ပွဲများအပြင် နောက်နေ့မနက်အစောပိုင်း (00:00-11:59 MMT) ပွဲများပါ ရယူသည်
     raw_1 = await _fetch_api_fixtures(api_url, api_key, date=norm_date, league_id=payload.league_id)
     raw_2 = await _fetch_api_fixtures(api_url, api_key, date=next_date, league_id=payload.league_id)
 
@@ -2247,7 +2251,6 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
         fid = nf["id"]
         if fid and fid in seen_ids:
             continue
-        # နောက်နေ့မနက် 12:00 MMT မတိုင်ခင် ပွဲများကိုသာ ထည့်သည် (28/12 ည + 29/12 မနက်အစောပိုင်း)
         m_date, t_mm, _ = kickoff_to_mm_parts(nf["date"])
         if m_date == next_date and t_mm < "12:00":
             if fid:
@@ -2348,7 +2351,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             kickoff_iso = str(fx.get("kickoff_iso") or "").strip()
             max_ord += 1
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, kickoff_iso, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, kickoff_iso, hdp_text, home, away, away_hdp_text, ou_text, home_odds, away_odds, over_odds, under_odds, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2.0, 2.0, 2.0, 2.0, ?) RETURNING id",
                 (bt, max_ord, kickoff, match_date, kickoff_iso, "-", home_local, away_local, "-", "-", ext_id),
             )
             added_rows.append({
