@@ -111,6 +111,17 @@ main { padding:12px; padding-bottom:60px; }
 
 .board-controls { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
 
+.board-date-tabs {
+  display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;
+}
+.date-tab {
+  background:var(--card2); border:1px solid var(--border); color:var(--text);
+  padding:6px 12px; border-radius:20px; font-size:12px; font-weight:600;
+}
+.date-tab.active {
+  background:var(--gold); color:#000; border-color:var(--gold);
+}
+
 .bulk-section { margin-bottom:16px; }
 .bulk-section textarea { margin-bottom:6px; }
 .bulk-actions { display:flex; gap:6px; flex-wrap:wrap; }
@@ -125,6 +136,12 @@ main { padding:12px; padding-bottom:60px; }
   margin-bottom:6px; gap:8px; flex-wrap:wrap;
 }
 .board-row-head .time { color:var(--gold); font-weight:700; min-width:50px; }
+.date-badge {
+  display:inline-block; font-size:11px; font-weight:700;
+  background:rgba(59,130,246,.2); color:#93c5fd;
+  border:1px solid rgba(59,130,246,.5); border-radius:5px;
+  padding:1px 6px; margin-left:4px;
+}
 .board-row-head .teams { flex:1; font-weight:600; font-size:13px; }
 .board-row-lines {
   display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:6px;
@@ -248,6 +265,7 @@ main { padding:12px; padding-bottom:60px; }
 }
 .toast.success { background:var(--green); }
 .toast.error { background:var(--red); }
+.toast.alert { background:#b45309; border:1px solid var(--gold); font-weight:700; }
 
 .push-stats { font-size:12px; color:var(--muted); padding:8px 0; }
 </style>
@@ -298,6 +316,7 @@ main { padding:12px; padding-bottom:60px; }
         </select>
       </div>
       <div id="boardMeta"></div>
+      <div class="board-date-tabs" id="boardDateTabs"></div>
       <div class="board-controls">
         <button id="syncScoresBtn" class="primary sm">🔄 Sync Scores</button>
         <button id="autoSettleBtn" class="ghost sm">Auto Settle All</button>
@@ -307,6 +326,7 @@ main { padding:12px; padding-bottom:60px; }
         <textarea id="bulkText" placeholder="Bulk append ပွဲစဉ်များ (တစ်ကြောင်းတစ်ပွဲ)"></textarea>
         <div class="bulk-actions">
           <input id="bulkTime" placeholder="Time" value="22:00">
+          <input id="bulkDate" type="date" title="Match Date (MMT)">
           <button id="bulkBtn" class="primary sm">Bulk Append</button>
         </div>
       </div>
@@ -342,7 +362,7 @@ main { padding:12px; padding-bottom:60px; }
     </section>
 
     <section id="tab-import" class="panel">
-      <div class="panel-head"><h3>Import from Football API</h3></div>
+      <div class="panel-head"><h3>Import from Football API (MMT)</h3></div>
       <div class="import-controls">
         <select id="importBoard">
           <option value="MIX">MIX</option>
@@ -357,6 +377,16 @@ main { padding:12px; padding-bottom:60px; }
 
     <section id="tab-aliases" class="panel">
       <div class="panel-head"><h3>Team Aliases</h3></div>
+
+      <div class="settings-section" style="margin-bottom:12px">
+        <h4>🔎 Football API အသင်းနာမည်များ ကြည့်ရန်</h4>
+        <div class="row-2">
+          <input id="apiTeamDate" type="date">
+          <button id="fetchApiTeamsBtn" class="primary sm">ကြည့်မည်</button>
+        </div>
+        <div id="apiTeamResults" class="stmt-users"></div>
+      </div>
+
       <div class="alias-form">
         <input id="aliasApi" placeholder="API English name">
         <input id="aliasLocal" placeholder="Local Burmese name">
@@ -395,7 +425,8 @@ main { padding:12px; padding-bottom:60px; }
   <div class="modal-content">
     <h3>Edit Row #<span id="editRowId"></span></h3>
     <div class="edit-grid">
-      <label>Time <input id="eTime"></label>
+      <label>Time (MMT) <input id="eTime"></label>
+      <label>Match Date (MMT) <input id="eMatchDate" type="date"></label>
       <label>Home <input id="eHome"></label>
       <label>Away <input id="eAway"></label>
       <label>HDP <input id="eHdp"></label>
@@ -491,7 +522,8 @@ const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
 
 let currentBoard = 'MIX';
-let boardData = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
+let boardData = { MIX: { meta: null, rows: [], date_tabs: [] }, BD: { meta: null, rows: [], date_tabs: [] } };
+let selectedBoardDateFilter = 'ALL';
 let editingRowId = null;
 let editingUserId = null;
 let currentBdSlipId = null;
@@ -502,7 +534,7 @@ function toast(msg, kind = 'info') {
   t.textContent = msg;
   t.className = 'toast ' + kind;
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add('hidden'), 3200);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 4200);
 }
 
 async function api(path, opts = {}) {
@@ -522,6 +554,16 @@ async function api(path, opts = {}) {
 
 function escapeJs(s) {
   return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function todayMMT() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Yangon',
+    year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(new Date());
+  const m = {};
+  for (const p of parts) m[p.type] = p.value;
+  return `${m.year}-${m.month}-${m.day}`;
 }
 
 async function checkAuth() {
@@ -659,29 +701,53 @@ async function loadBoard(type) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+function setBoardDateFilter(md) {
+  selectedBoardDateFilter = md;
+  renderBoard();
+}
+
+window.setBoardDateFilter = setBoardDateFilter;
+
 function renderBoard() {
   const bt = currentBoard;
   const meta = boardData[bt].meta;
-  const rows = boardData[bt].rows || [];
+  const allRows = boardData[bt].rows || [];
+  const dateTabs = boardData[bt].date_tabs || [];
+
   $('boardMeta').innerHTML = meta ? `
     <div class="board-meta">
-      <div class="date">${meta.board_date_label || meta.board_date} ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
+      <div class="date">Import Date: ${meta.board_date_label || meta.board_date} · ပိတ်ချိန်: ည 11:00 MMT ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
       <div class="rules">${meta.rules_text || ''}</div>
     </div>` : '';
+
+  // Date Tabs
+  const tabsHTML = [`<button class="date-tab ${selectedBoardDateFilter === 'ALL' ? 'active' : ''}" onclick="setBoardDateFilter('ALL')">အားလုံး (${allRows.length})</button>`]
+    .concat(dateTabs.map(md => {
+      const cnt = allRows.filter(r => (r.match_date || '') === md).length;
+      const disp = md.length === 10 ? `${md.slice(8, 10)}/${md.slice(5, 7)}/${md.slice(0, 4)}` : md;
+      return `<button class="date-tab ${selectedBoardDateFilter === md ? 'active' : ''}" onclick="setBoardDateFilter('${md}')">${disp} (${cnt})</button>`;
+    }));
+  $('boardDateTabs').innerHTML = tabsHTML.join('');
+
+  const rows = selectedBoardDateFilter === 'ALL'
+    ? allRows
+    : allRows.filter(r => (r.match_date || '') === selectedBoardDateFilter);
 
   if (!rows.length) {
     $('boardRows').innerHTML = `<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>`;
     return;
   }
 
+  const bdate = meta?.board_date || '';
   $('boardRows').innerHTML = rows.map(r => {
     const fin = Number(r.is_finished) === 1;
     const lock = Number(r.slot_locked) === 1;
     const score = fin && r.home_score !== null ? `${r.home_score}-${r.away_score}` : '';
+    const showBadge = r.match_date && r.match_date !== bdate;
     return `
       <div class="board-row">
         <div class="board-row-head">
-          <span class="time">${r.time_text || ''}</span>
+          <span class="time">${r.time_text || ''} ${showBadge ? `<span class="date-badge">${r.date_badge || r.match_date}</span>` : ''}</span>
           <span class="teams">${r.home} vs ${r.away}</span>
           ${fin ? `<span style="color:var(--green);font-weight:700">${score}</span>` : ''}
           ${lock ? '<span>🔒</span>' : ''}
@@ -706,6 +772,7 @@ function openRowModal(rowId) {
   editingRowId = rowId;
   $('editRowId').textContent = rowId;
   $('eTime').value = row.time_text || '';
+  $('eMatchDate').value = row.match_date || boardData[currentBoard]?.meta?.board_date || todayMMT();
   $('eHome').value = row.home || '';
   $('eAway').value = row.away || '';
   $('eHdp').value = row.hdp_text || '-';
@@ -728,7 +795,8 @@ async function saveRowEdit() {
     const v = $(id).value;
     if (v !== '' && v !== null && v !== undefined) payload[key] = isNum ? Number(v) : v;
   };
-  setIf('eTime', 'time_text'); setIf('eHome', 'home'); setIf('eAway', 'away');
+  setIf('eTime', 'time_text'); setIf('eMatchDate', 'match_date');
+  setIf('eHome', 'home'); setIf('eAway', 'away');
   setIf('eHdp', 'hdp_text'); setIf('eAhdp', 'away_hdp_text'); setIf('eOu', 'ou_text');
   setIf('eHo', 'home_odds', true); setIf('eAo', 'away_odds', true);
   setIf('eOo', 'over_odds', true); setIf('eUo', 'under_odds', true);
@@ -757,8 +825,12 @@ async function bulkAppend() {
   const txt = $('bulkText').value.trim();
   if (!txt) { toast('Bulk text ထည့်ပါ', 'error'); return; }
   const t = $('bulkTime').value.trim() || '22:00';
+  const md = $('bulkDate').value || null;
   try {
-    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, { method: 'POST', body: JSON.stringify({ time_text: t, bulk_text: txt }) });
+    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, {
+      method: 'POST',
+      body: JSON.stringify({ time_text: t, match_date: md, bulk_text: txt }),
+    });
     $('bulkText').value = '';
     toast(`${res.added} ပွဲစဉ် ထည့်ပြီးပါပြီ`, 'success');
     await loadBoard(currentBoard);
@@ -911,15 +983,15 @@ async function loadAdminStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ IMPORT (LEAGUE A-Z + MMT + 2 TABS + DEFAULT DESELECT) ============ */
+/* ============ IMPORT (MMT + NEXT DAY EARLY MORNING + 60s TIMEOUT) ============ */
 async function importPreview() {
   const bt = $('importBoard').value;
-  const dt = $('importDate').value || null;
+  const dt = $('importDate').value || todayMMT();
   const lg = $('importLeague').value.trim() || null;
   $('importResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), 60000);
 
   try {
     const resp = await fetch('/api/admin/import-preview', {
@@ -958,7 +1030,7 @@ async function importPreview() {
           <button id="tabImportBd" class="${activeImportTarget === 'BD' ? 'primary' : 'ghost'} sm" style="flex:1">BD အတွက်ပွဲထည့်မယ်</button>
         </div>
         <div class="card-meta" style="margin:10px 0">
-          <span>${res.count} ပွဲစဉ် · ${leagues.length} League (A–Z · MMT) · Default Deselect</span>
+          <span>${res.count} ပွဲစဉ် · Import Date: ${res.date} (ညနေ + နောက်နေ့မနက်အစောပိုင်း) · MMT</span>
           <button id="importSelectedBtn" class="primary sm">ရွေးထားသော ပွဲများ ${activeImportTarget} သို့ Import</button>
         </div>
         ${leagues.map((lgGroup, gIdx) => `
@@ -972,7 +1044,12 @@ async function importPreview() {
                 <input type="checkbox" class="import-chk" data-id="${f.id}" ${f.already_imported ? 'disabled' : ''}>
                 <div class="fx-info">
                   <div>${f.home_local} vs ${f.away_local}</div>
-                  <small>${f.time} MMT ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
+                  <small>
+                    ${f.is_next_day ? `<span class="date-badge">${f.date_badge || f.match_date_mmt}</span> ` : ''}
+                    ${f.time} MMT
+                    ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''}
+                    ${f.already_imported ? '· (already imported)' : ''}
+                  </small>
                   <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
                 </div>
               </div>`).join('')}
@@ -1002,7 +1079,7 @@ async function importPreview() {
     renderImportUI();
   } catch (err) {
     let msg = (err && err.message) ? err.message : String(err);
-    if (err && err.name === 'AbortError') msg = 'Request timeout (25s)';
+    if (err && err.name === 'AbortError') msg = 'Request timeout (60s)';
     $('importResults').innerHTML = `<div class="empty" style="color:#f87171;text-align:left;white-space:pre-wrap;word-break:break-word">Error: ${msg}</div>`;
   } finally {
     clearTimeout(timer);
@@ -1012,7 +1089,7 @@ async function importPreview() {
 async function doImportSelected(fixtures, targetBoard, importDate = null) {
   if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
   const bt = targetBoard || $('importBoard').value;
-  const dt = importDate || $('importDate').value || null;
+  const dt = importDate || $('importDate').value || todayMMT();
   try {
     const res = await api('/api/admin/import-selected', {
       method: 'POST',
@@ -1020,6 +1097,9 @@ async function doImportSelected(fixtures, targetBoard, importDate = null) {
     });
     toast(`${bt} Import (${res.board_date || ''}): ${res.added} added, ${res.skipped} skipped`, 'success');
     $('importResults').innerHTML = '';
+    currentBoard = bt;
+    $('boardSelector').value = bt;
+    selectedBoardDateFilter = 'ALL';
     await loadBoard(bt);
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -1055,6 +1135,41 @@ async function deleteAlias(id) {
     loadAliases();
   } catch (e) { toast(e.message, 'error'); }
 }
+
+async function fetchApiTeamNames() {
+  const dt = $('apiTeamDate').value || todayMMT();
+  $('apiTeamResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
+  try {
+    const res = await api('/api/admin/api-team-names?date=' + encodeURIComponent(dt));
+    const teams = res.unique_teams || [];
+    if (!teams.length) {
+      $('apiTeamResults').innerHTML = '<div class="empty">အသင်းနာမည် မတွေ့ပါ</div>';
+      return;
+    }
+    $('apiTeamResults').innerHTML = `
+      <div class="card-meta">ရက်စွဲ: ${res.date_used} · အသင်း ${res.unique_team_count} သင်း</div>
+      ${teams.map(t => `
+        <div class="alias-row">
+          <div>
+            <div class="local">${t.local_name} ${t.has_alias ? '✅' : '⚠️'}</div>
+            <div class="api">${t.api_name}</div>
+          </div>
+          <button class="primary sm" onclick="prefillAlias('${escapeJs(t.api_name)}')">
+            ${t.has_alias ? 'ပြင်မည်' : 'Alias ထည့်'}
+          </button>
+        </div>
+      `).join('')}
+    `;
+  } catch (e) {
+    $('apiTeamResults').innerHTML = `<div class="empty" style="color:#f87171">Error: ${e.message}</div>`;
+  }
+}
+
+window.prefillAlias = function(apiName) {
+  $('aliasApi').value = apiName;
+  $('aliasLocal').focus();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
 
 async function loadSettings() {
   try {
@@ -1092,11 +1207,11 @@ async function testPush() {
 }
 
 async function runCleanup() {
-  if (!confirm('7 ရက်ကျော် records များ ဖျက်မှာ သေချာပါသလား?')) return;
+  if (!confirm('7 ရက်ကျော် records (Slip, Goal Score, Notification) များ ဖျက်မှာ သေချာပါသလား?')) return;
   try {
     const r = await api('/api/admin/cleanup-now', { method: 'POST' });
     const c = r.cleanup || {};
-    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.goal_logs_deleted || 0} score logs`, 'success');
+    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.goal_logs_deleted || 0} score logs, ${c.notifs_deleted || 0} notifs`, 'success');
     loadSettings();
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -1120,6 +1235,13 @@ function connectSSE() {
   sse = new EventSource('/api/events');
   sse.addEventListener('board_updated', () => { if (currentTab === 'board') loadBoard(currentBoard); });
   sse.addEventListener('slip_placed', () => { if (currentTab === 'settle') loadPendingSlips(); });
+  sse.addEventListener('admin_slip_alert', e => {
+    try {
+      const d = JSON.parse(e.data || '{}');
+      toast(`🔔 ${d.title || ''} · ${d.message || ''}`, 'alert');
+      if (currentTab === 'settle') loadPendingSlips();
+    } catch {}
+  });
   sse.addEventListener('slip_settled', () => {
     if (currentTab === 'settle') loadPendingSlips();
     if (currentTab === 'summary') loadSummary();
@@ -1128,6 +1250,9 @@ function connectSSE() {
 }
 
 async function initAdmin() {
+  $('importDate').value = todayMMT();
+  $('apiTeamDate').value = todayMMT();
+  $('bulkDate').value = todayMMT();
   await loadUsers();
   await loadBoard('MIX');
   await loadBoard('BD');
@@ -1149,7 +1274,11 @@ document.addEventListener('DOMContentLoaded', () => {
   $('savePwBtn').onclick = doResetPw;
   $('cancelPwBtn').onclick = () => $('pwModal').classList.add('hidden');
 
-  $('boardSelector').onchange = e => { currentBoard = e.target.value; renderBoard(); };
+  $('boardSelector').onchange = e => {
+    currentBoard = e.target.value;
+    selectedBoardDateFilter = 'ALL';
+    renderBoard();
+  };
   $('saveRowBtn').onclick = saveRowEdit;
   $('cancelRowBtn').onclick = () => $('rowModal').classList.add('hidden');
   $('bulkBtn').onclick = bulkAppend;
@@ -1166,6 +1295,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('refreshStmtBtn').onclick = loadAdminStatements;
   $('importPreviewBtn').onclick = importPreview;
   $('aliasAddBtn').onclick = addAlias;
+  $('fetchApiTeamsBtn').onclick = fetchApiTeamNames;
   $('saveApiBtn').onclick = saveApiConfig;
   $('notifSendBtn').onclick = sendNotify;
   $('testPushBtn').onclick = testPush;
