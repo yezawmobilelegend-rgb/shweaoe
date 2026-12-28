@@ -180,6 +180,21 @@ main { padding:12px; padding-bottom:60px; }
 }
 @media (max-width:600px) { .import-controls { grid-template-columns:1fr 1fr; } }
 .import-tabs { display:flex; gap:8px; margin:10px 0; }
+.league-group {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; margin-bottom:12px; overflow:hidden;
+}
+.league-head {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:9px 12px; background:rgba(245,158,11,.12);
+  border-bottom:1px solid var(--border); font-weight:700; color:var(--gold);
+  gap:8px; flex-wrap:wrap;
+}
+.league-group .import-fixture {
+  border:none; border-bottom:1px solid var(--border);
+  border-radius:0; margin-bottom:0;
+}
+.league-group .import-fixture:last-child { border-bottom:none; }
 .import-fixture {
   background:var(--card); border:1px solid var(--border);
   border-radius:8px; padding:10px; margin-bottom:6px;
@@ -896,7 +911,7 @@ async function loadAdminStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ IMPORT (2 TABS + DEFAULT DESELECT) ============ */
+/* ============ IMPORT (LEAGUE A-Z + MMT + 2 TABS + DEFAULT DESELECT) ============ */
 async function importPreview() {
   const bt = $('importBoard').value;
   const dt = $('importDate').value || null;
@@ -929,6 +944,11 @@ async function importPreview() {
       return;
     }
 
+    const fixtureById = new Map(res.fixtures.map(f => [String(f.id), f]));
+    const leagues = Array.isArray(res.leagues) && res.leagues.length
+      ? res.leagues
+      : [{ index: 1, league_label: 'All Matches', count: res.fixtures.length, matches: res.fixtures }];
+
     let activeImportTarget = bt;
 
     const renderImportUI = () => {
@@ -938,24 +958,43 @@ async function importPreview() {
           <button id="tabImportBd" class="${activeImportTarget === 'BD' ? 'primary' : 'ghost'} sm" style="flex:1">BD အတွက်ပွဲထည့်မယ်</button>
         </div>
         <div class="card-meta" style="margin:10px 0">
-          <span>${res.count} ပွဲစဉ် တွေ့ရှိ (အားလုံး Deselect ထားသည်)</span>
+          <span>${res.count} ပွဲစဉ် · ${leagues.length} League (A–Z · MMT) · Default Deselect</span>
           <button id="importSelectedBtn" class="primary sm">ရွေးထားသော ပွဲများ ${activeImportTarget} သို့ Import</button>
         </div>
-        ${res.fixtures.map((f, i) => `
-          <div class="import-fixture">
-            <input type="checkbox" class="import-chk" data-idx="${i}" ${f.already_imported ? 'disabled' : ''}>
-            <div class="fx-info">
-              <div>${f.home_local} vs ${f.away_local}</div>
-              <small>${f.time} ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
-              <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
+        ${leagues.map((lgGroup, gIdx) => `
+          <div class="league-group" data-group="${gIdx}">
+            <div class="league-head">
+              <span>${lgGroup.index}/ ${lgGroup.league_label} (${lgGroup.count})</span>
+              <button type="button" class="ghost sm league-toggle-btn" data-group="${gIdx}">Select All</button>
             </div>
+            ${(lgGroup.matches || []).map(f => `
+              <div class="import-fixture">
+                <input type="checkbox" class="import-chk" data-id="${f.id}" ${f.already_imported ? 'disabled' : ''}>
+                <div class="fx-info">
+                  <div>${f.home_local} vs ${f.away_local}</div>
+                  <small>${f.time} MMT ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''} ${f.already_imported ? '· (already imported)' : ''}</small>
+                  <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
+                </div>
+              </div>`).join('')}
           </div>`).join('')}`;
 
       $('tabImportMix').onclick = () => { activeImportTarget = 'MIX'; $('importBoard').value = 'MIX'; renderImportUI(); };
       $('tabImportBd').onclick = () => { activeImportTarget = 'BD'; $('importBoard').value = 'BD'; renderImportUI(); };
+
+      document.querySelectorAll('.league-toggle-btn').forEach(btn => {
+        btn.onclick = () => {
+          const grp = document.querySelector(`.league-group[data-group="${btn.dataset.group}"]`);
+          if (!grp) return;
+          const chks = Array.from(grp.querySelectorAll('.import-chk:not(:disabled)'));
+          const allChecked = chks.length > 0 && chks.every(c => c.checked);
+          chks.forEach(c => { c.checked = !allChecked; });
+          btn.textContent = allChecked ? 'Select All' : 'Deselect';
+        };
+      });
+
       $('importSelectedBtn').onclick = () => {
         const chks = document.querySelectorAll('.import-chk:checked');
-        const chosen = Array.from(chks).map(c => res.fixtures[Number(c.dataset.idx)]);
+        const chosen = Array.from(chks).map(c => fixtureById.get(String(c.dataset.id))).filter(Boolean);
         doImportSelected(chosen, activeImportTarget);
       };
     };
