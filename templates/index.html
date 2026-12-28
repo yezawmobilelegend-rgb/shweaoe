@@ -247,7 +247,6 @@ main { padding:12px; padding-bottom:150px; }
     </section>
 
     <section id="tab-goals" class="panel">
-      <!-- ပြင်ဆင်ခြင်း ၄: Notification များ Hide ထားပြီး Goal Score မှတ်တမ်းများသာ ပြသသည် -->
       <div id="goalHistory"></div>
     </section>
   </main>
@@ -306,7 +305,6 @@ function getMMTNow() {
   };
 }
 
-// ပြင်ဆင်ခြင်း ၁: Import Date ၏ မြန်မာအချိန် ည 11:00 (23:00 MMT) ကိုသာ ပိတ်ချိန်အဖြစ် စစ်ဆေးသည်
 function isPastBoardClose11(nowObj, boardDate) {
   const base = /^\d{4}-\d{2}-\d{2}$/.test(String(boardDate || '')) ? boardDate : nowObj.dateStr;
   const closeMs = Date.parse(`${base}T23:00:00+06:30`);
@@ -386,7 +384,7 @@ function isPicked(rowId, market, pick) {
   return selectedLegs.some(l => String(l.row_id) === String(rowId) && l.market === market && l.pick === pick);
 }
 
-function togglePick(boardType, row, market, pick, label, odds) {
+function togglePick(boardType, row, market, pick, label, odds = 2.0) {
   const nowObj = getMMTNow();
   const bDate = boards[boardType]?.meta?.board_date || '';
   if (isPastBoardClose11(nowObj, bDate)) {
@@ -414,7 +412,7 @@ function togglePick(boardType, row, market, pick, label, odds) {
       market,
       pick,
       label,
-      odds: odds || 2.0,
+      odds: 2.0,
       outcome: 'PENDING',
       pct: 0,
       hdp_text: row.hdp_text || '-',
@@ -495,15 +493,12 @@ window.onPick = function(type, rowId, market, pick) {
   const row = (boards[type].rows || []).find(r => r.id === rowId);
   if (!row) return;
   let label = '';
-  let odds = 2.0;
   if (market === 'HDP') {
     label = pick === 'HOME' ? `${row.home} (${row.hdp_text || '-'})` : `${row.away} (${row.away_hdp_text || '-'})`;
-    odds = pick === 'HOME' ? (row.home_odds || 1.9) : (row.away_odds || 1.9);
   } else {
     label = `${row.home} ${pick === 'OVER' ? 'Over' : 'Under'} (${row.ou_text || '-'})`;
-    odds = pick === 'OVER' ? (row.over_odds || 1.9) : (row.under_odds || 1.9);
   }
-  togglePick(type, row, market, pick, label, odds);
+  togglePick(type, row, market, pick, label, 2.0);
 };
 
 function renderDock() {
@@ -566,7 +561,7 @@ async function submitSlip() {
     return;
   }
 
-  const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => rest);
+  const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => ({ ...rest, odds: 2.0 }));
   try {
     const res = await api('/api/slips', {
       method: 'POST',
@@ -619,7 +614,6 @@ async function loadStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-// ပြင်ဆင်ခြင်း ၄: Goal Score Tab တွင် Goal Score မှတ်တမ်းများသာ ပြသသည် (Notification များ လုံးဝမပြပါ)
 async function loadGoalsTab() {
   try {
     const hist = await api('/api/goal-score-history');
