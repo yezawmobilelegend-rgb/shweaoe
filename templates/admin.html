@@ -497,7 +497,7 @@ main { padding:12px; padding-bottom:60px; }
     <div style="display:flex;flex-direction:column;gap:8px">
       <label style="font-size:12px;color:var(--muted)">Outcome
         <select id="bdOutcome">
-          <option value="WIN">WIN (full odds)</option>
+          <option value="WIN">WIN (full)</option>
           <option value="LOSE">LOSE (full)</option>
           <option value="DRAW">DRAW (push)</option>
           <option value="WIN_PCT">WIN_PCT (profit %)</option>
@@ -720,7 +720,6 @@ function renderBoard() {
       <div class="rules">${meta.rules_text || ''}</div>
     </div>` : '';
 
-  // Date Tabs
   const tabsHTML = [`<button class="date-tab ${selectedBoardDateFilter === 'ALL' ? 'active' : ''}" onclick="setBoardDateFilter('ALL')">အားလုံး (${allRows.length})</button>`]
     .concat(dateTabs.map(md => {
       const cnt = allRows.filter(r => (r.match_date || '') === md).length;
@@ -780,10 +779,10 @@ function openRowModal(rowId) {
   $('eOu').value = row.ou_text || '-';
   $('eHs').value = row.home_score ?? '';
   $('eAs').value = row.away_score ?? '';
-  $('eHo').value = row.home_odds ?? 1.95;
-  $('eAo').value = row.away_odds ?? 1.95;
-  $('eOo').value = row.over_odds ?? 1.95;
-  $('eUo').value = row.under_odds ?? 1.95;
+  $('eHo').value = row.home_odds ?? 2.0;
+  $('eAo').value = row.away_odds ?? 2.0;
+  $('eOo').value = row.over_odds ?? 2.0;
+  $('eUo').value = row.under_odds ?? 2.0;
   $('eFin').value = Number(row.is_finished) === 1 ? '1' : '0';
   $('eLock').value = Number(row.slot_locked) === 1 ? '1' : '0';
   $('rowModal').classList.remove('hidden');
@@ -983,7 +982,6 @@ async function loadAdminStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-/* ============ IMPORT (MMT + NEXT DAY EARLY MORNING + 60s TIMEOUT) ============ */
 async function importPreview() {
   const bt = $('importBoard').value;
   const dt = $('importDate').value || todayMMT();
