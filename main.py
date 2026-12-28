@@ -68,7 +68,7 @@ MAX_MIX_LEGS = 7
 MIX_CASHBACK_RATE = 0.05
 AUTO_DELETE_DAYS = 7
 MAX_BALANCE_LIMIT = 10_000_000
-CLOSE_HOUR = 11
+CLOSE_HOUR = 23
 CLOSE_MINUTE = 0
 
 ADMIN_PIN = os.getenv("SHWEAOE_ADMIN_PIN", "ye+pan=shwepoehwlar")
@@ -95,7 +95,7 @@ DEFAULT_RULES_MIX = (
     "• ဂိုးပေါင်းချည်း ရွေးမရပါ — ဘော်ဒီ/HDP အနည်းဆုံး ၁ သင်း ပါရမည်\n"
     "• Cashback 5% ကို မောင်းတင်ချက်ချင်း အကောင့်ထဲ ထည့်ပေးမည်\n"
     "• ပွဲမစခင် တစ်မိနစ်အလိုထိသာ မောင်းတင်၍ရပါသည်။\n"
-    "• မောင်း ပိတ်ချိန် 11:00 ဖြစ်ပါသည်"
+    "• မောင်း ပိတ်ချိန် ည 11:00 ဖြစ်ပါသည်"
 )
 
 DEFAULT_RULES_BD = (
@@ -103,7 +103,7 @@ DEFAULT_RULES_BD = (
     "• BD (ဘော်ဒီ/ရိုးရိုး) Max Limit 500,000 MMK · Tax 5%\n"
     "• BD အများဆုံး limit ကို 500,000 ကျပ်။\n"
     "• ပွဲမစခင် တစ်မိနစ်အလိုထိသာ BD တင်၍ရပါသည်။\n"
-    "• BD ပိတ်ချိန် 11:00 ဖြစ်ပါသည်\n"
+    "• BD ပိတ်ချိန် ည 11:00 ဖြစ်ပါသည်\n"
     "• ပွဲစဉ်ပြီးသည်နှင့် တစ်ပွဲချင်း အနိုင်အရှုံး တွက်ချက်ပေးမည်\n"
     "• ကြေးဖြည့်နေစဉ် ခဏတာ တင်မရပါ"
 )
@@ -247,29 +247,37 @@ def now_str() -> str:
     return datetime.now(MMT_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def is_past_closing_time(now_dt: Optional[datetime] = None) -> bool:
-    dt = now_dt or datetime.now(MMT_TZ)
-    # 11:00:59 အထိ တင်လို့ရပြီး 11:01:00 ကျော်မှ ပိတ်ချိန်ကျော်လွန်သည်ဟု သတ်မှတ်သည်
-    return (dt.hour, dt.minute) > (CLOSE_HOUR, CLOSE_MINUTE)
+def normalize_api_date(date_str: Optional[str]) -> Optional[str]:
+    if not date_str:
+        return None
+    raw = str(date_str).strip()
+    if not raw:
+        return None
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return raw
 
 
-def is_match_closed_by_kickoff(time_text: Optional[str], board_date: Optional[str], now_dt: Optional[datetime] = None) -> bool:
-    raw = (time_text or "").strip()
-    m = re.match(r"^(\d{1,2}):(\d{2})$", raw)
-    if not m:
-        return False
-    hh, mm = int(m.group(1)), int(m.group(2))
-    if not (0 <= hh <= 23 and 0 <= mm <= 59):
-        return False
+def add_days_ymd(date_ymd: str, days: int) -> str:
+    dt = datetime.strptime(date_ymd, "%Y-%m-%d").date() + timedelta(days=days)
+    return dt.strftime("%Y-%m-%d")
+
+
+def is_past_board_closing(board_date: Optional[str], now_dt: Optional[datetime] = None) -> bool:
+    """
+    Import လုပ်ထားသော board_date ၏ မြန်မာအချိန် ည 11:00 (23:00 MMT) ကို ပိတ်ချိန်အဖြစ် သတ်မှတ်သည်။
+    """
     dt = now_dt or datetime.now(MMT_TZ)
-    norm_date = normalize_api_date(board_date)
+    norm = normalize_api_date(board_date) or dt.strftime("%Y-%m-%d")
     try:
-        base_date = datetime.strptime(norm_date, "%Y-%m-%d").date() if norm_date else dt.date()
-    except ValueError:
-        base_date = dt.date()
-    kickoff_dt = datetime(base_date.year, base_date.month, base_date.day, hh, mm, tzinfo=MMT_TZ)
-    # ပွဲမစခင် 1 မိနစ်အလိုထိသာ တင်၍ရသည် (kickoff - 60s ထက် ကျော်လျှင် ပိတ်သည်)
-    return dt >= (kickoff_dt - timedelta(minutes=1))
+        y, m, d = [int(x) for x in norm.split("-")]
+        close_dt = datetime(y, m, d, CLOSE_HOUR, CLOSE_MINUTE, 0, tzinfo=MMT_TZ)
+    except Exception:
+        close_dt = dt.replace(hour=CLOSE_HOUR, minute=CLOSE_MINUTE, second=0, microsecond=0)
+    return dt >= close_dt
 
 
 def hash_password(password: str) -> str:
@@ -332,20 +340,6 @@ def require_user(request: Request) -> dict:
     if not user:
         raise HTTPException(status_code=401, detail="User Login လိုအပ်ပါသည်။")
     return user
-
-
-def normalize_api_date(date_str: Optional[str]) -> Optional[str]:
-    if not date_str:
-        return None
-    raw = str(date_str).strip()
-    if not raw:
-        return None
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%Y/%m/%d"):
-        try:
-            return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
-        except ValueError:
-            continue
-    return raw
 
 
 def format_myanmar_date_label(date_str: str) -> str:
@@ -418,10 +412,18 @@ def record_ledger(conn, user_id: int, entry_type: str, amount: float, detail: st
     )
 
 
-def add_notification(conn, kind: str, title: str, message: str, logo_url: str = "/static/logo.jpg", user_id: Optional[int] = None):
+def add_notification(
+    conn,
+    kind: str,
+    title: str,
+    message: str,
+    logo_url: str = "/static/logo.jpg",
+    user_id: Optional[int] = None,
+    is_admin: int = 0,
+):
     conn.execute(
-        "INSERT INTO notifications (kind, title, message, logo_url, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)",
-        (kind, title, message, logo_url, now_str(), user_id),
+        "INSERT INTO notifications (kind, title, message, logo_url, created_at, user_id, is_admin) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (kind, title, message, logo_url, now_str(), user_id, int(is_admin)),
     )
 
 
@@ -429,12 +431,18 @@ def update_goal_score_log(conn, board_type: str = "MIX"):
     board = conn.execute("SELECT board_date FROM boards WHERE board_type = ?", (board_type,)).fetchone()
     board_date = board["board_date"] if board else datetime.now(MMT_TZ).strftime("%Y-%m-%d")
     rows = [dict(r) for r in conn.execute(
-        "SELECT id, time_text, home, away, hdp_text, away_hdp_text, ou_text, home_score, away_score, is_finished "
-        "FROM board_rows WHERE board_type = ? ORDER BY sort_order ASC, id ASC",
+        "SELECT id, time_text, match_date, home, away, hdp_text, away_hdp_text, ou_text, home_score, away_score, is_finished "
+        "FROM board_rows WHERE board_type = ? ORDER BY match_date ASC, sort_order ASC, id ASC",
         (board_type,)
     ).fetchall()]
     if not rows:
         return
+    for r in rows:
+        md = str(r.get("match_date") or "").strip()
+        if md and len(md) == 10:
+            r["date_badge"] = f"{md[8:10]}/{md[5:7]}"
+        else:
+            r["date_badge"] = ""
     is_completed = 1 if all(int(r.get("is_finished") or 0) == 1 for r in rows) else 0
     snapshot_json = json.dumps(rows, ensure_ascii=False)
     existing = conn.execute(
@@ -495,6 +503,30 @@ def _build_league_label(country: str, name: str) -> str:
     return n or c or "Other League"
 
 
+def kickoff_to_mm_parts(date_str: str) -> tuple:
+    """
+    ISO date string -> (match_date_mmt 'YYYY-MM-DD', time_mmt 'HH:MM', kickoff_iso_mmt)
+    """
+    raw = str(date_str or "").strip()
+    if not raw:
+        return "", "TBD", ""
+    try:
+        s = raw.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+        mm_dt = dt.astimezone(MMT_TZ)
+        return mm_dt.strftime("%Y-%m-%d"), mm_dt.strftime("%H:%M"), mm_dt.isoformat()
+    except Exception:
+        m = re.search(r"(\d{2}:\d{2})", raw)
+        return "", (m.group(1) if m else "TBD"), ""
+
+
+def kickoff_to_mm(date_str: str) -> str:
+    _, hm, _ = kickoff_to_mm_parts(date_str)
+    return hm
+
+
 def normalize_fixture(fx: dict) -> dict:
     if isinstance(fx.get("fixture"), dict):
         fixture_obj = fx["fixture"]
@@ -505,6 +537,7 @@ def normalize_fixture(fx: dict) -> dict:
         short_status = str(status_obj.get("short") or "").upper()
         league_country = str(league_obj.get("country") or "").strip()
         league_name = str(league_obj.get("name") or "").strip()
+        m_date, t_mm, iso_mm = kickoff_to_mm_parts(str(fixture_obj.get("date") or ""))
         return {
             "id": str(fixture_obj.get("id") or ""),
             "home": str((teams_obj.get("home") or {}).get("name") or "").strip(),
@@ -513,6 +546,9 @@ def normalize_fixture(fx: dict) -> dict:
             "away_score": goals_obj.get("away"),
             "finished": short_status in ("FT", "AET", "PEN"),
             "date": str(fixture_obj.get("date") or ""),
+            "match_date_mmt": m_date,
+            "time_mmt": t_mm,
+            "kickoff_iso": iso_mm,
             "league_id": str(league_obj.get("id") or ""),
             "league_name": league_name,
             "league_country": league_country,
@@ -520,6 +556,7 @@ def normalize_fixture(fx: dict) -> dict:
         }
     league_country = str(fx.get("league_country") or "").strip()
     league_name = str(fx.get("league_name") or fx.get("league") or "").strip()
+    m_date, t_mm, iso_mm = kickoff_to_mm_parts(str(fx.get("date") or ""))
     return {
         "id": str(fx.get("id") or ""),
         "home": str(fx.get("home") or "").strip(),
@@ -528,26 +565,14 @@ def normalize_fixture(fx: dict) -> dict:
         "away_score": fx.get("away_score"),
         "finished": bool(fx.get("finished")),
         "date": str(fx.get("date") or ""),
+        "match_date_mmt": m_date,
+        "time_mmt": t_mm,
+        "kickoff_iso": iso_mm,
         "league_id": str(fx.get("league_id") or ""),
         "league_name": league_name,
         "league_country": league_country,
         "league_label": str(fx.get("league_label") or _build_league_label(league_country, league_name)),
     }
-
-
-def kickoff_to_mm(date_str: str) -> str:
-    if not date_str:
-        return "TBD"
-    raw = str(date_str).strip()
-    try:
-        s = raw.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(s)
-        if dt.tzinfo is None:
-            return dt.strftime("%H:%M")
-        return dt.astimezone(MMT_TZ).strftime("%H:%M")
-    except Exception:
-        m = re.search(r"(\d{2}:\d{2})", raw)
-        return m.group(1) if m else "TBD"
 
 
 def _load_alias_map(conn) -> dict:
@@ -769,6 +794,8 @@ def init_db_sync():
                         board_type TEXT NOT NULL,
                         sort_order INTEGER NOT NULL DEFAULT 0,
                         time_text TEXT NOT NULL DEFAULT '',
+                        match_date TEXT NOT NULL DEFAULT '',
+                        kickoff_iso TEXT NOT NULL DEFAULT '',
                         hdp_text TEXT NOT NULL DEFAULT '-',
                         home TEXT NOT NULL DEFAULT '',
                         away TEXT NOT NULL DEFAULT '',
@@ -822,7 +849,8 @@ def init_db_sync():
                         message TEXT NOT NULL,
                         logo_url TEXT NOT NULL DEFAULT '/static/logo.jpg',
                         created_at TEXT NOT NULL,
-                        user_id INTEGER
+                        user_id INTEGER,
+                        is_admin INTEGER NOT NULL DEFAULT 0
                     )
                 """)
                 conn.execute("""
@@ -865,11 +893,14 @@ def init_db_sync():
                     )
                 """)
                 conn.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id INTEGER")
+                conn.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_admin INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE slips ADD COLUMN IF NOT EXISTS settled_at TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE boards ADD COLUMN IF NOT EXISTS is_locked INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE boards ADD COLUMN IF NOT EXISTS lock_reason TEXT NOT NULL DEFAULT ''")
                 for col, ddl in [
+                    ("match_date", "TEXT NOT NULL DEFAULT ''"),
+                    ("kickoff_iso", "TEXT NOT NULL DEFAULT ''"),
                     ("home_score", "INTEGER"), ("away_score", "INTEGER"),
                     ("is_finished", "INTEGER NOT NULL DEFAULT 0"),
                     ("slot_locked", "INTEGER NOT NULL DEFAULT 0"),
@@ -882,6 +913,12 @@ def init_db_sync():
                     ("settled_credited", "INTEGER NOT NULL DEFAULT 0"),
                 ]:
                     conn.execute(f"ALTER TABLE slips ADD COLUMN IF NOT EXISTS {col} {ddl}")
+
+                # Backfill old board_rows match_date if empty
+                conn.execute(
+                    "UPDATE board_rows SET match_date = (SELECT board_date FROM boards WHERE boards.board_type = board_rows.board_type) "
+                    "WHERE (match_date IS NULL OR match_date = '') AND time_text <> ''"
+                )
 
                 conn.execute(
                     "INSERT INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (board_type) DO NOTHING",
@@ -914,6 +951,7 @@ def init_db_sync():
                     add_notification(
                         conn, "SYSTEM", "ရွှေအိုး Board",
                         f"{format_myanmar_date_label(today_str)} မောင်းနှင့် BD ဇယားများ အဆင်သင့်ဖြစ်ပါပြီ။",
+                        is_admin=0,
                     )
             _DB_READY.set()
             return
@@ -930,7 +968,7 @@ async def background_init_and_cleanup():
         try:
             with get_conn() as conn:
                 res = cleanup_old_records(conn)
-                if res["slips_deleted"] > 0 or res["goal_logs_deleted"] > 0:
+                if res["slips_deleted"] > 0 or res["goal_logs_deleted"] > 0 or res["notifs_deleted"] > 0:
                     await broadcast_event("board_updated", {"cleanup": res})
         except Exception as e:
             print("Cleanup loop error:", repr(e), flush=True)
@@ -987,10 +1025,12 @@ class SetBalanceRequest(BaseModel):
 
 class BulkAppendRequest(BaseModel):
     time_text: str = "22:00"
+    match_date: Optional[str] = None
     bulk_text: str
 
 class UpdateRowRequest(BaseModel):
     time_text: Optional[str] = None
+    match_date: Optional[str] = None
     hdp_text: Optional[str] = None
     away_hdp_text: Optional[str] = None
     ou_text: Optional[str] = None
@@ -998,6 +1038,10 @@ class UpdateRowRequest(BaseModel):
     away: Optional[str] = None
     home_score: Optional[int] = None
     away_score: Optional[int] = None
+    home_odds: Optional[float] = None
+    away_odds: Optional[float] = None
+    over_odds: Optional[float] = None
+    under_odds: Optional[float] = None
     is_finished: Optional[int] = None
     slot_locked: Optional[int] = None
     external_fixture_id: Optional[str] = None
@@ -1146,6 +1190,16 @@ def api_admin_push_stats(_: None = Depends(require_admin)):
     return {"subscriptions": subs, "webpush_available": WEBPUSH_AVAILABLE}
 
 
+@app.get("/api/admin/notifications")
+def api_admin_notifications(_: None = Depends(require_admin), limit: int = 30):
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM notifications WHERE is_admin = 1 ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 @app.post("/api/users/login")
 def api_user_login(payload: UserLoginRequest, request: Request, response: Response):
     username = payload.username.strip()
@@ -1200,14 +1254,15 @@ def api_notifications(request: Request, limit: int = 20):
     uid = int(user["id"]) if user else None
     with get_conn() as conn:
         cleanup_old_records(conn)
+        # User ဘက်သို့ Admin-only (မောင်းရောက်/BD ရောက်) များ လုံးဝ မပို့ရန် is_admin = 0 ကိုသာ စစ်သည်
         if uid is not None:
             rows = conn.execute(
-                "SELECT * FROM notifications WHERE user_id IS NULL OR user_id = ? ORDER BY id DESC LIMIT ?",
+                "SELECT * FROM notifications WHERE is_admin = 0 AND (user_id IS NULL OR user_id = ?) ORDER BY id DESC LIMIT ?",
                 (uid, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM notifications WHERE user_id IS NULL ORDER BY id DESC LIMIT ?",
+                "SELECT * FROM notifications WHERE is_admin = 0 AND user_id IS NULL ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
     return [dict(r) for r in rows]
@@ -1230,8 +1285,9 @@ def api_goal_score_history():
 
 
 @app.get("/api/boards/{board_type}")
-def api_get_board(board_type: str, slot_time: Optional[str] = None):
+def api_get_board(board_type: str, slot_time: Optional[str] = None, match_date: Optional[str] = None):
     bt = board_type.upper()
+    norm_md = normalize_api_date(match_date) if match_date else None
     with get_conn() as conn:
         cleanup_old_records(conn)
         meta = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
@@ -1239,16 +1295,51 @@ def api_get_board(board_type: str, slot_time: Optional[str] = None):
             raise HTTPException(status_code=404, detail="Board not found")
         if slot_time:
             rows = conn.execute(
-                "SELECT * FROM board_rows WHERE board_type = ? AND time_text = ? ORDER BY sort_order ASC, id ASC",
+                "SELECT * FROM board_rows WHERE board_type = ? AND time_text = ? ORDER BY match_date ASC, sort_order ASC, id ASC",
                 (bt, slot_time),
+            ).fetchall()
+        elif norm_md:
+            rows = conn.execute(
+                "SELECT * FROM board_rows WHERE board_type = ? AND (match_date = ? OR (match_date = '' OR match_date IS NULL)) ORDER BY time_text ASC, sort_order ASC, id ASC",
+                (bt, norm_md),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM board_rows WHERE board_type = ? ORDER BY sort_order ASC, id ASC", (bt,)
+                "SELECT * FROM board_rows WHERE board_type = ? ORDER BY match_date ASC, time_text ASC, sort_order ASC, id ASC", (bt,)
             ).fetchall()
+
+        all_dates_rows = conn.execute(
+            "SELECT DISTINCT match_date FROM board_rows WHERE board_type = ? AND match_date <> '' ORDER BY match_date ASC",
+            (bt,),
+        ).fetchall()
+
     meta_dict = dict(meta)
-    meta_dict["board_date_label"] = format_myanmar_date_label(meta_dict.get("board_date") or "")
-    return {"meta": meta_dict, "rows": [dict(r) for r in rows]}
+    bdate = normalize_api_date(meta_dict.get("board_date") or "") or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
+    meta_dict["board_date"] = bdate
+    meta_dict["board_date_label"] = format_myanmar_date_label(bdate)
+    meta_dict["close_time_mmt"] = f"{bdate} 23:00"
+    meta_dict["is_closed_now"] = is_past_board_closing(bdate)
+
+    row_dicts = []
+    for r in rows:
+        rd = dict(r)
+        md = str(rd.get("match_date") or "").strip() or bdate
+        rd["match_date"] = md
+        rd["is_cross_date"] = 1 if md != bdate else 0
+        if len(md) == 10:
+            rd["date_badge"] = f"{md[8:10]}/{md[5:7]}"
+        else:
+            rd["date_badge"] = ""
+        row_dicts.append(rd)
+
+    date_tabs = [bdate]
+    for dr in all_dates_rows:
+        md = normalize_api_date(dr["match_date"])
+        if md and md not in date_tabs:
+            date_tabs.append(md)
+    date_tabs.sort()
+
+    return {"meta": meta_dict, "rows": row_dicts, "date_tabs": date_tabs}
 
 
 @app.get("/api/users")
@@ -1354,14 +1445,20 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
     legs_dict = [l.model_dump() for l in payload.legs]
     now_mmt = datetime.now(MMT_TZ)
 
-    if is_past_closing_time(now_mmt):
-        raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
+    slip_id = None
+    cashback_amt = 0.0
+    tax_amt = 0.0
+    net_amt = 0.0
+    gross_amt = 0.0
+    slip_type = "MIX" if mode == "MIX" else "BD"
+    username_str = "user"
 
     with get_conn() as conn:
         cleanup_old_records(conn)
         user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if not user:
             raise HTTPException(status_code=404, detail="User not found")
+        username_str = user["username"]
         if stake <= 0:
             raise HTTPException(status_code=400, detail="လောင်းကြေး 1 ကျပ်အထက် ထည့်ပါ။")
         if mode == "MIX" and stake > MAX_STAKE:
@@ -1373,19 +1470,19 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
 
         if mode == "MIX":
             board = conn.execute("SELECT * FROM boards WHERE board_type = 'MIX'").fetchone()
-            board_date = board["board_date"] if board else now_mmt.strftime("%Y-%m-%d")
+            board_date = normalize_api_date(board["board_date"]) if board else now_mmt.strftime("%Y-%m-%d")
+            if is_past_board_closing(board_date, now_mmt):
+                raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
             errs = validate_mix_legs(legs_dict, board["rules_text"] if board else "")
             if errs:
                 raise HTTPException(status_code=400, detail=" | ".join(errs))
             for leg in legs_dict:
                 r = conn.execute(
-                    "SELECT board_type, time_text, home, away, hdp_text, away_hdp_text, ou_text FROM board_rows WHERE id = ?",
+                    "SELECT board_type, time_text, match_date, home, away, hdp_text, away_hdp_text, ou_text FROM board_rows WHERE id = ?",
                     (int(leg["row_id"]),),
                 ).fetchone()
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
-                if is_match_closed_by_kickoff(r["time_text"], board_date, now_mmt):
-                    raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
                 if not leg.get("hdp_text"):
                     leg["hdp_text"] = r["hdp_text"] or "-"
                 if not leg.get("away_hdp_text"):
@@ -1408,8 +1505,8 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             if not row or (row["board_type"] or "").upper() != "BD":
                 raise HTTPException(status_code=400, detail="BD အတွက် BD ဇယားက ပွဲများသာ ရွေးပါ။")
             board = conn.execute("SELECT * FROM boards WHERE board_type = 'BD'").fetchone()
-            board_date = board["board_date"] if board else now_mmt.strftime("%Y-%m-%d")
-            if is_match_closed_by_kickoff(row["time_text"], board_date, now_mmt):
+            board_date = normalize_api_date(board["board_date"]) if board else now_mmt.strftime("%Y-%m-%d")
+            if is_past_board_closing(board_date, now_mmt):
                 raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
             if not leg.get("hdp_text"):
                 leg["hdp_text"] = row["hdp_text"] or "-"
@@ -1445,7 +1542,21 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         slip_id = int(cur.fetchone()["id"])
         record_ledger(conn, user_id, "SLIP_CREATED", 0.0, f"Slip #{slip_id} ({slip_type}) placed")
 
+        # === ပြင်ဆင်ခြင်း ၃: Admin ဆီသို့ ချက်ချင်း Notification တက်စေရန် (User ဘက်တွင် Hide) ===
+        if slip_type == "MIX":
+            admin_title = "မောင်းရောက်နေတယ်"
+        else:
+            admin_title = "BD ရောက်နေတယ်"
+        admin_msg = f"Slip #{slip_id} · {username_str} · {stake:,.0f} Ks"
+        add_notification(conn, "ADMIN_SLIP", admin_title, admin_msg, user_id=None, is_admin=1)
+
     await broadcast_event("slip_placed", {"slip_id": slip_id, "user_id": user_id})
+    await broadcast_event("admin_slip_alert", {
+        "title": admin_title,
+        "message": admin_msg,
+        "slip_id": slip_id,
+        "slip_type": slip_type,
+    })
     await broadcast_event("user_updated", {"user_id": user_id})
     return {
         "slip_id": slip_id,
@@ -1559,13 +1670,12 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
         update_goal_score_log(conn, "BD")
 
         if updated > 0:
-            add_notification(conn, "SCORE_SYNC", "Score Update", f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။")
+            add_notification(conn, "SCORE_SYNC", "Score Update", f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။", is_admin=0)
 
     await broadcast_event("board_updated", {"count": updated, "settled": settled_total})
     if settled_total > 0:
         await broadcast_event("slip_settled", {"auto_count": settled_total})
         await broadcast_event("user_updated", {"auto_settle": settled_total})
-        await broadcast_event("notification", {"title": "Result Update", "message": "ပွဲပြီး ရလဒ်များ ထွက်ရှိပါပြီ။"})
     return {
         "updated": updated,
         "settled": settled_total,
@@ -1602,12 +1712,15 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
         return {"added": 0}
     added_rows = []
     with get_conn() as conn:
+        board = conn.execute("SELECT board_date FROM boards WHERE board_type = ?", (bt,)).fetchone()
+        default_bdate = normalize_api_date(board["board_date"]) if board else datetime.now(MMT_TZ).strftime("%Y-%m-%d")
+        md = normalize_api_date(payload.match_date) if payload.match_date else default_bdate
         max_ord = int(conn.execute("SELECT COALESCE(MAX(sort_order), 0) AS m FROM board_rows WHERE board_type = ?", (bt,)).fetchone()["m"])
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-                (bt, max_ord + i + 1, payload.time_text.strip(), p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, hdp_text, home, away, away_hdp_text, ou_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                (bt, max_ord + i + 1, payload.time_text.strip(), md, p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
             added_rows.append(int(cur.fetchone()["id"]))
         if bt in ("MIX", "BD"):
@@ -1624,6 +1737,8 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
         if not row:
             raise HTTPException(status_code=404, detail="Row not found")
         fields = payload.model_dump(exclude_none=True)
+        if "match_date" in fields:
+            fields["match_date"] = normalize_api_date(fields["match_date"]) or ""
         for _k in ("hdp_text", "away_hdp_text", "ou_text"):
             if _k in fields and str(fields[_k]).strip() == "":
                 fields[_k] = "-"
@@ -1641,7 +1756,6 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
     if settled:
         await broadcast_event("slip_settled", {"auto_count": settled})
         await broadcast_event("user_updated", {"auto_settle": settled})
-        await broadcast_event("notification", {"title": "Result Update", "message": "ပွဲပြီး ရလဒ်များ ထွက်ရှိပါပြီ။"})
     return result
 
 
@@ -1665,22 +1779,21 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
         board = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
         if not board:
             raise HTTPException(status_code=404, detail="Board not found")
-        board_date = (payload.board_date or board["board_date"]).strip()
+        board_date = normalize_api_date(payload.board_date or board["board_date"]) or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
         rules_text = payload.rules_text if payload.rules_text is not None else board["rules_text"]
         conn.execute("UPDATE boards SET board_date = ?, rules_text = ?, is_locked = 0, lock_reason = '' WHERE board_type = ?", (board_date, rules_text, bt))
         if bt == "BD" and payload.slot_time:
             conn.execute("UPDATE board_rows SET slot_locked = 0 WHERE board_type = 'BD' AND time_text = ?", (payload.slot_time.strip(),))
-            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ")
+            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ", is_admin=0)
             notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{payload.slot_time.strip()} BD ထွက်ရှိပါပြီ"}
         elif bt == "MIX":
             label = format_myanmar_date_label(board_date)
-            add_notification(conn, "MIX_RELEASE", "မောင်းဇယား ထွက်ရှိပြီ", f"{label} မောင်း ထွက်ရှိပါပြီ")
+            add_notification(conn, "MIX_RELEASE", "မောင်းဇယား ထွက်ရှိပြီ", f"{label} မောင်း ထွက်ရှိပါပြီ", is_admin=0)
             update_goal_score_log(conn, "MIX")
-            notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်း ထွက်ရှိပါပြီ"}
-    await broadcast_event("board_updated", {"board": bt})
+            notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်းထွက်ရှိပါပြီ"}
+    await broadcast_event("board_updated", {"board": bt, "board_date": board_date})
     if notif_payload:
         await broadcast_push(notif_payload["title"], notif_payload["message"])
-        await broadcast_event("notification", notif_payload)
     return {"ok": True, "board_date": board_date}
 
 
@@ -1692,12 +1805,11 @@ async def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_a
     with get_conn() as conn:
         conn.execute("UPDATE board_rows SET slot_locked = ? WHERE board_type = 'BD' AND time_text = ?", (locked_int, slot))
         if not payload.locked and payload.announce:
-            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{slot} BD ထွက်ရှိပါပြီ")
+            add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{slot} BD ထွက်ရှိပါပြီ", is_admin=0)
             notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{slot} BD ထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"slot": slot, "locked": payload.locked})
     if notif_payload:
         await broadcast_push(notif_payload["title"], notif_payload["message"])
-        await broadcast_event("notification", notif_payload)
     return {"ok": True, "slot_time": slot, "locked": payload.locked}
 
 
@@ -1911,6 +2023,7 @@ def _build_user_statements(conn, user_id: int) -> dict:
                 "home": row.get("home") if row else "",
                 "away": row.get("away") if row else "",
                 "time_text": row.get("time_text") if row else "",
+                "date_badge": f"{row['match_date'][8:10]}/{row['match_date'][5:7]}" if row and len(str(row.get("match_date") or "")) == 10 else "",
             })
         status = s["status"]
         plus_amt = float(s["net_payout"]) if status in ("WIN", "WIN_PCT") else 0.0
@@ -2032,16 +2145,14 @@ async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_adm
     if not message:
         raise HTTPException(status_code=400, detail="Message is required")
     with get_conn() as conn:
-        add_notification(conn, "ADMIN", title, message)
+        add_notification(conn, "ADMIN", title, message, is_admin=0)
     await broadcast_push(title, message)
-    await broadcast_event("notification", {"title": title, "message": message})
     return {"ok": True}
 
 
 @app.post("/api/admin/test-push")
 async def api_test_push(_: None = Depends(require_admin)):
     await broadcast_push("စမ်းသပ် Notification", "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။")
-    await broadcast_event("notification", {"title": "စမ်းသပ် Notification", "message": "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။"})
     return {"ok": True}
 
 
@@ -2112,8 +2223,37 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
     api_url, api_key = (cfg.get("football_api_url") or "").strip(), (cfg.get("football_api_key") or "").strip()
     if not api_url:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
-    norm_date = normalize_api_date(payload.date)
-    raw_fixtures = await _fetch_api_fixtures(api_url, api_key, norm_date, payload.league_id)
+
+    norm_date = normalize_api_date(payload.date) or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
+    next_date = add_days_ymd(norm_date, 1)
+
+    # မြန်မာရက်စွဲ norm_date ပွဲများအပြင် နောက်နေ့မနက်အစောပိုင်း (00:00-11:59 MMT) ပွဲများပါ ရယူသည်
+    raw_1 = await _fetch_api_fixtures(api_url, api_key, date=norm_date, league_id=payload.league_id)
+    raw_2 = await _fetch_api_fixtures(api_url, api_key, date=next_date, league_id=payload.league_id)
+
+    seen_ids = set()
+    merged_raw = []
+    for fx in raw_1:
+        nf = normalize_fixture(fx)
+        fid = nf["id"]
+        if fid and fid in seen_ids:
+            continue
+        if fid:
+            seen_ids.add(fid)
+        merged_raw.append(fx)
+
+    for fx in raw_2:
+        nf = normalize_fixture(fx)
+        fid = nf["id"]
+        if fid and fid in seen_ids:
+            continue
+        # နောက်နေ့မနက် 12:00 MMT မတိုင်ခင် ပွဲများကိုသာ ထည့်သည် (28/12 ည + 29/12 မနက်အစောပိုင်း)
+        m_date, t_mm, _ = kickoff_to_mm_parts(nf["date"])
+        if m_date == next_date and t_mm < "12:00":
+            if fid:
+                seen_ids.add(fid)
+            merged_raw.append(fx)
+
     out = []
     with get_conn() as conn:
         alias_map = _load_alias_map(conn)
@@ -2121,17 +2261,24 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
             str(r["external_fixture_id"])
             for r in conn.execute("SELECT external_fixture_id FROM board_rows WHERE board_type = ? AND external_fixture_id <> ''", (bt,)).fetchall()
         }
-        for raw in raw_fixtures:
+        for raw in merged_raw:
             fx = normalize_fixture(raw)
             if not fx["id"]:
                 continue
+            m_date_mmt = fx["match_date_mmt"] or norm_date
+            t_mmt = fx["time_mmt"] or "TBD"
+            badge = f"{m_date_mmt[8:10]}/{m_date_mmt[5:7]}" if len(m_date_mmt) == 10 else ""
             out.append({
                 "id": fx["id"],
                 "home_api": fx["home"],
                 "away_api": fx["away"],
                 "home_local": _translate_team_name_mem(alias_map, fx["home"]),
                 "away_local": _translate_team_name_mem(alias_map, fx["away"]),
-                "time": kickoff_to_mm(fx["date"]),
+                "time": t_mmt,
+                "match_date_mmt": m_date_mmt,
+                "date_badge": badge,
+                "is_next_day": m_date_mmt != norm_date,
+                "kickoff_iso": fx["kickoff_iso"],
                 "timezone": "MMT (UTC+6:30)",
                 "finished": fx["finished"],
                 "home_score": fx["home_score"],
@@ -2143,7 +2290,7 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
                 "already_imported": fx["id"] in existing_ids,
             })
 
-    out.sort(key=lambda x: (x["league_label"].lower(), x["time"], x["home_local"].lower()))
+    out.sort(key=lambda x: (x["match_date_mmt"], x["time"], x["league_label"].lower(), x["home_local"].lower()))
 
     grouped_map = {}
     for item in out:
@@ -2163,6 +2310,7 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
     return {
         "board_type": bt,
         "date": norm_date,
+        "next_date": next_date,
         "timezone": "MMT (UTC+6:30)",
         "fixtures": out,
         "leagues": leagues,
@@ -2196,18 +2344,88 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             home_local = _translate_team_name_mem(alias_map, str(fx.get("home_api") or "").strip()) or "(Home)"
             away_local = _translate_team_name_mem(alias_map, str(fx.get("away_api") or "").strip()) or "(Away)"
             kickoff = str(fx.get("time") or "TBD").strip() or "TBD"
+            match_date = normalize_api_date(fx.get("match_date_mmt")) or import_date
+            kickoff_iso = str(fx.get("kickoff_iso") or "").strip()
             max_ord += 1
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
-                (bt, max_ord, kickoff, "-", home_local, away_local, "-", "-", ext_id),
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, kickoff_iso, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                (bt, max_ord, kickoff, match_date, kickoff_iso, "-", home_local, away_local, "-", "-", ext_id),
             )
-            added_rows.append({"row_id": int(cur.fetchone()["id"]), "id": ext_id, "home": home_local, "away": away_local, "time": kickoff})
+            added_rows.append({
+                "row_id": int(cur.fetchone()["id"]),
+                "id": ext_id,
+                "home": home_local,
+                "away": away_local,
+                "time": kickoff,
+                "match_date": match_date,
+            })
             existing_ids.add(ext_id)
         conn.execute("UPDATE boards SET board_date = ? WHERE board_type = ?", (import_date, bt))
         if bt in ("MIX", "BD"):
             update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows), "board_date": import_date})
     return {"ok": True, "board_type": bt, "board_date": import_date, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
+
+
+@app.get("/api/admin/api-team-names")
+async def api_team_names(
+    date: Optional[str] = None,
+    league_id: Optional[str] = None,
+    live: Optional[str] = None,
+    _: None = Depends(require_admin),
+):
+    with get_conn() as conn:
+        cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
+        alias_rows = conn.execute("SELECT id, api_name, local_name FROM team_aliases ORDER BY local_name ASC").fetchall()
+
+    api_url = (cfg.get("football_api_url") or "").strip()
+    api_key = (cfg.get("football_api_key") or "").strip()
+    if not api_url:
+        raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
+
+    norm_date = normalize_api_date(date) or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
+    raw_fixtures = await _fetch_api_fixtures(api_url, api_key, date=norm_date, league_id=league_id, live=live)
+
+    alias_map, alias_id_map = {}, {}
+    for r in alias_rows:
+        k = str(r["api_name"] or "").strip().lower()
+        v = str(r["local_name"] or "").strip()
+        if k and v:
+            alias_map[k] = v
+            alias_id_map[k] = int(r["id"])
+
+    fixtures_out, unique_teams = [], {}
+    for raw in raw_fixtures:
+        fx = normalize_fixture(raw)
+        h_api, a_api = fx["home"].strip(), fx["away"].strip()
+        if not h_api and not a_api:
+            continue
+        h_key, a_key = h_api.lower(), a_api.lower()
+        h_has, a_has = h_key in alias_map, a_key in alias_map
+        if h_api:
+            unique_teams[h_key] = {"api_name": h_api, "local_name": alias_map.get(h_key, h_api), "has_alias": h_has, "alias_id": alias_id_map.get(h_key)}
+        if a_api:
+            unique_teams[a_key] = {"api_name": a_api, "local_name": alias_map.get(a_key, a_api), "has_alias": a_has, "alias_id": alias_id_map.get(a_key)}
+        fixtures_out.append({
+            "fixture_id": fx["id"],
+            "time_mm": fx["time_mmt"],
+            "match_date_mmt": fx["match_date_mmt"],
+            "league_label": fx["league_label"],
+            "home_api": h_api, "away_api": a_api,
+            "home_local": alias_map.get(h_key, h_api), "away_local": alias_map.get(a_key, a_api),
+            "home_has_alias": h_has, "away_has_alias": a_has,
+            "finished": fx["finished"],
+            "score": f"{fx['home_score']}-{fx['away_score']}" if fx["home_score"] is not None and fx["away_score"] is not None else None,
+        })
+    fixtures_out.sort(key=lambda x: (x["time_mm"], x["league_label"].lower()))
+    return {
+        "ok": True,
+        "date_used": norm_date,
+        "fixture_count": len(fixtures_out),
+        "unique_team_count": len(unique_teams),
+        "unique_teams": sorted(unique_teams.values(), key=lambda x: x["api_name"].lower()),
+        "fixtures": fixtures_out,
+    }
 
 
 if __name__ == "__main__":
