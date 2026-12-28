@@ -510,7 +510,6 @@ def kickoff_to_mm(date_str: str) -> str:
         s = raw.replace("Z", "+00:00")
         dt = datetime.fromisoformat(s)
         if dt.tzinfo is None:
-            # Assume API-Sports with timezone=Asia/Yangon already returned local MMT
             return dt.strftime("%H:%M")
         return dt.astimezone(MMT_TZ).strftime("%H:%M")
     except Exception:
@@ -540,6 +539,7 @@ async def _fetch_api_fixtures(
     api_key: str,
     date: Optional[str] = None,
     league_id: Optional[str] = None,
+    live: Optional[str] = None,
 ) -> list:
     base = (api_url or "").strip().rstrip("/")
     if not base:
@@ -558,7 +558,9 @@ async def _fetch_api_fixtures(
         params["date"] = norm_date
     if league_id:
         params["league"] = league_id
-    if "api-sports.io" in base:
+    if live:
+        params["live"] = live
+    if "api-sports.io" in base and (norm_date or league_id or live):
         params["timezone"] = "Asia/Yangon"
 
     headers = {
@@ -1428,15 +1430,40 @@ def api_get_slips(request: Request, user_id: Optional[int] = Query(default=None)
 
 
 @app.post("/api/admin/sync-scores")
-async def api_sync_scores(_: None = Depends(require_admin)):
+async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = Depends(require_admin)):
     with get_conn() as conn:
         cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
+        boards = conn.execute("SELECT board_type, board_date FROM boards").fetchall()
     api_url = (cfg.get("football_api_url") or "").strip()
     api_key = (cfg.get("football_api_key") or "").strip()
     if not api_url:
         raise HTTPException(status_code=400, detail="Football API URL မထည့်ရသေးပါ။")
-    raw_fixtures = await _fetch_api_fixtures(api_url, api_key)
-    updated, settled_total = 0, 0
+
+    dates_to_fetch = []
+    if date:
+        nd = normalize_api_date(date)
+        if nd:
+            dates_to_fetch.append(nd)
+    else:
+        for b in boards:
+            bd = normalize_api_date(b.get("board_date"))
+            if bd and bd not in dates_to_fetch:
+                dates_to_fetch.append(bd)
+    if not dates_to_fetch:
+        dates_to_fetch.append(datetime.now(MMT_TZ).strftime("%Y-%m-%d"))
+
+    raw_fixtures = []
+    seen_fx_ids = set()
+    for d in dates_to_fetch:
+        batch = await _fetch_api_fixtures(api_url, api_key, date=d)
+        for fx in batch:
+            nf = normalize_fixture(fx)
+            key = nf["id"] or f"{nf['home']}|{nf['away']}|{nf['date']}"
+            if key not in seen_fx_ids:
+                seen_fx_ids.add(key)
+                raw_fixtures.append(fx)
+
+    updated, settled_total, skipped_no_score = 0, 0, 0
     with get_conn() as conn:
         alias_map = _load_alias_map(conn)
         all_rows = [dict(r) for r in conn.execute("SELECT * FROM board_rows").fetchall()]
@@ -1455,6 +1482,7 @@ async def api_sync_scores(_: None = Depends(require_admin)):
         for raw_fx in raw_fixtures:
             fx = normalize_fixture(raw_fx)
             if fx["home_score"] is None or fx["away_score"] is None:
+                skipped_no_score += 1
                 continue
             finished = 1 if fx["finished"] else 0
             matched_rows = by_ext_id.get(fx["id"], []) if fx["id"] else []
@@ -1478,15 +1506,23 @@ async def api_sync_scores(_: None = Depends(require_admin)):
             settled_total += yz_settle_row_slips(conn, rid)
 
         update_goal_score_log(conn, "MIX")
+        update_goal_score_log(conn, "BD")
 
         if updated > 0:
             add_notification(conn, "SCORE_SYNC", "Score Update", f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။")
+
     await broadcast_event("board_updated", {"count": updated, "settled": settled_total})
     if settled_total > 0:
         await broadcast_event("slip_settled", {"auto_count": settled_total})
         await broadcast_event("user_updated", {"auto_settle": settled_total})
         await broadcast_event("notification", {"title": "Result Update", "message": "ပွဲပြီး ရလဒ်များ ထွက်ရှိပါပြီ။"})
-    return {"updated": updated, "settled": settled_total}
+    return {
+        "updated": updated,
+        "settled": settled_total,
+        "fetched": len(raw_fixtures),
+        "skipped_no_score": skipped_no_score,
+        "dates": dates_to_fetch,
+    }
 
 
 @app.post("/api/admin/auto-settle")
@@ -1494,6 +1530,7 @@ async def api_auto_settle(_: None = Depends(require_admin)):
     with get_conn() as conn:
         total = yz_settle_all(conn)
         update_goal_score_log(conn, "MIX")
+        update_goal_score_log(conn, "BD")
     await broadcast_event("slip_settled", {"auto_count": total})
     await broadcast_event("user_updated", {"auto_settle": total})
     return {"ok": True, "settled": total}
@@ -1523,8 +1560,8 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
                 (bt, max_ord + i + 1, payload.time_text.strip(), p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
             added_rows.append(int(cur.fetchone()["id"]))
-        if bt == "MIX":
-            update_goal_score_log(conn, "MIX")
+        if bt in ("MIX", "BD"):
+            update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "added": added_rows})
     return {"added": len(lines), "row_ids": added_rows}
 
@@ -1546,8 +1583,9 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
         updated = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
         if updated["is_finished"] and updated["home_score"] is not None and updated["away_score"] is not None:
             settled = yz_settle_row_slips(conn, row_id)
-        if (updated["board_type"] or "").upper() == "MIX":
-            update_goal_score_log(conn, "MIX")
+        bt = (updated["board_type"] or "").upper()
+        if bt in ("MIX", "BD"):
+            update_goal_score_log(conn, bt)
         result = dict(updated)
     await broadcast_event("board_updated", {"row_id": row_id, "settled": settled})
     if settled:
@@ -1562,8 +1600,8 @@ async def api_delete_row(row_id: int, _: None = Depends(require_admin)):
     with get_conn() as conn:
         row = conn.execute("SELECT board_type FROM board_rows WHERE id = ?", (row_id,)).fetchone()
         conn.execute("DELETE FROM board_rows WHERE id = ?", (row_id,))
-        if row and (row["board_type"] or "").upper() == "MIX":
-            update_goal_score_log(conn, "MIX")
+        if row and (row["board_type"] or "").upper() in ("MIX", "BD"):
+            update_goal_score_log(conn, (row["board_type"] or "").upper())
     await broadcast_event("board_updated", {"deleted": row_id})
     return {"ok": True}
 
@@ -2114,8 +2152,8 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             )
             added_rows.append({"row_id": int(cur.fetchone()["id"]), "id": ext_id, "home": home_local, "away": away_local, "time": kickoff})
             existing_ids.add(ext_id)
-        if bt == "MIX":
-            update_goal_score_log(conn, "MIX")
+        if bt in ("MIX", "BD"):
+            update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows)})
     return {"ok": True, "board_type": bt, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
 
