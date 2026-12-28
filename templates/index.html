@@ -90,6 +90,7 @@ main { padding:12px; padding-bottom:150px; }
   background:rgba(16,185,129,.12); border:1px solid rgba(16,185,129,.45);
   color:#a7f3d0; font-weight:700; font-size:13px;
   padding:8px 12px; border-radius:8px; margin-bottom:10px;
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;
 }
 .empty { text-align:center; padding:36px 20px; color:var(--muted); font-size:14px; }
 
@@ -101,7 +102,14 @@ main { padding:12px; padding-bottom:150px; }
   display:flex; justify-content:space-between; align-items:center;
   margin-bottom:6px; font-size:12px; color:var(--muted);
 }
+.match-time-wrap { display:flex; align-items:center; gap:6px; }
 .match-time { color:var(--gold); font-weight:700; }
+.date-badge {
+  display:inline-block; font-size:11px; font-weight:700;
+  background:rgba(59,130,246,.2); color:#93c5fd;
+  border:1px solid rgba(59,130,246,.5); border-radius:5px;
+  padding:1px 6px;
+}
 .match-score { color:var(--green); font-weight:700; }
 .match-teams { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 .pick-btn {
@@ -149,16 +157,6 @@ main { padding:12px; padding-bottom:150px; }
   padding:6px 0; border-bottom:1px dashed var(--border);
 }
 .ledger-item:last-child { border-bottom:none; }
-
-.notif-card {
-  display:flex; gap:10px; align-items:flex-start;
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:10px 12px; margin-bottom:8px;
-}
-.notif-card img { width:36px; height:36px; border-radius:8px; object-fit:cover; }
-.notif-card .title { font-weight:700; color:var(--gold); font-size:13px; }
-.notif-card .msg { font-size:13px; }
-.notif-card .time { font-size:11px; color:var(--muted); margin-top:2px; }
 
 .goal-card {
   background:var(--card); border:1px solid var(--border);
@@ -249,7 +247,7 @@ main { padding:12px; padding-bottom:150px; }
     </section>
 
     <section id="tab-goals" class="panel">
-      <div id="notifsList"></div>
+      <!-- ပြင်ဆင်ခြင်း ၄: Notification များ Hide ထားပြီး Goal Score မှတ်တမ်းများသာ ပြသသည် -->
       <div id="goalHistory"></div>
     </section>
   </main>
@@ -308,19 +306,11 @@ function getMMTNow() {
   };
 }
 
-function isPastClose11(nowObj) {
-  return nowObj.hour > 11 || (nowObj.hour === 11 && nowObj.minute > 0);
-}
-
-function isRowClosedByKickoff(row, boardDate, nowObj) {
-  const m = String(row?.time_text || '').trim().match(/^(\d{1,2}):(\d{2})$/);
-  if (!m) return false;
-  const hh = Number(m[1]), mm = Number(m[2]);
-  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return false;
-  const baseDate = /^\d{4}-\d{2}-\d{2}$/.test(String(boardDate || '')) ? boardDate : nowObj.dateStr;
-  const kickoffMs = Date.parse(`${baseDate}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00+06:30`);
-  if (Number.isNaN(kickoffMs)) return false;
-  return nowObj.epochMs >= (kickoffMs - 60000);
+// ပြင်ဆင်ခြင်း ၁: Import Date ၏ မြန်မာအချိန် ည 11:00 (23:00 MMT) ကိုသာ ပိတ်ချိန်အဖြစ် စစ်ဆေးသည်
+function isPastBoardClose11(nowObj, boardDate) {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(String(boardDate || '')) ? boardDate : nowObj.dateStr;
+  const closeMs = Date.parse(`${base}T23:00:00+06:30`);
+  return nowObj.epochMs >= closeMs;
 }
 
 async function api(path, opts = {}) {
@@ -399,7 +389,7 @@ function isPicked(rowId, market, pick) {
 function togglePick(boardType, row, market, pick, label, odds) {
   const nowObj = getMMTNow();
   const bDate = boards[boardType]?.meta?.board_date || '';
-  if (isPastClose11(nowObj) || isRowClosedByKickoff(row, bDate, nowObj)) {
+  if (isPastBoardClose11(nowObj, bDate)) {
     toast(MSG_CLOSED, 'error');
     return;
   }
@@ -446,7 +436,8 @@ function renderBoard(type, rulesId, bannerId, rowsId) {
   const dateLabel = meta?.board_date_label || '';
   const banner = $(bannerId);
   if (dateLabel) {
-    banner.textContent = `📅 ${dateLabel}`;
+    const closedTxt = meta?.is_closed_now ? ' · 🔒 ပိတ်ချိန်ကျော်လွန်ပါပြီ' : ' · ပိတ်ချိန် ည 11:00 MMT';
+    banner.textContent = `📅 ${dateLabel}${closedTxt}`;
     banner.classList.remove('hidden');
   } else {
     banner.classList.add('hidden');
@@ -457,6 +448,7 @@ function renderBoard(type, rulesId, bannerId, rowsId) {
     return;
   }
 
+  const bdate = meta?.board_date || '';
   $(rowsId).innerHTML = rows.map(r => {
     const fin = Number(r.is_finished) === 1;
     const score = fin && r.home_score !== null ? `FT ${r.home_score}-${r.away_score}` : '';
@@ -467,11 +459,15 @@ function renderBoard(type, rulesId, bannerId, rowsId) {
     const hLine = r.hdp_text && r.hdp_text !== '-' ? r.hdp_text : '';
     const aLine = r.away_hdp_text && r.away_hdp_text !== '-' ? r.away_hdp_text : '';
     const ou = r.ou_text && r.ou_text !== '-' ? r.ou_text : '';
+    const showDateBadge = r.match_date && r.match_date !== bdate;
 
     return `
       <div class="match-card">
         <div class="match-top">
-          <span class="match-time">${r.time_text || ''}</span>
+          <span class="match-time-wrap">
+            <span class="match-time">${r.time_text || ''}</span>
+            ${showDateBadge ? `<span class="date-badge">${r.date_badge || r.match_date}</span>` : ''}
+          </span>
           <span class="match-score">${score}</span>
         </div>
         <div class="match-teams">
@@ -548,14 +544,17 @@ async function submitSlip() {
   if (!selectedLegs.length) return;
   if (!stake || stake <= 0) { toast('လောင်းကြေး ထည့်ပါ', 'error'); return; }
 
+  const mode = selectedLegs[0]._mode;
+  const bt = mode === 'MIX' ? 'MIX' : 'BD';
+  const bDate = boards[bt]?.meta?.board_date || '';
   const nowObj = getMMTNow();
-  if (isPastClose11(nowObj)) {
+
+  if (isPastBoardClose11(nowObj, bDate)) {
     $('dockErr').textContent = MSG_CLOSED;
     toast(MSG_CLOSED, 'error');
     return;
   }
 
-  const mode = selectedLegs[0]._mode;
   if (mode === 'SINGLE' && stake > MAX_BD_STAKE) {
     $('dockErr').textContent = MSG_MAX_BD;
     toast(MSG_MAX_BD, 'error');
@@ -565,18 +564,6 @@ async function submitSlip() {
     $('dockErr').textContent = `မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`;
     toast(`မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`, 'error');
     return;
-  }
-
-  const bt = mode === 'MIX' ? 'MIX' : 'BD';
-  const bDate = boards[bt]?.meta?.board_date || '';
-  const rowsList = boards[bt]?.rows || [];
-  for (const leg of selectedLegs) {
-    const row = rowsList.find(r => String(r.id) === String(leg.row_id));
-    if (row && isRowClosedByKickoff(row, bDate, nowObj)) {
-      $('dockErr').textContent = MSG_CLOSED;
-      toast(MSG_CLOSED, 'error');
-      return;
-    }
   }
 
   const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => rest);
@@ -632,20 +619,17 @@ async function loadStatements() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// ပြင်ဆင်ခြင်း ၄: Goal Score Tab တွင် Goal Score မှတ်တမ်းများသာ ပြသသည် (Notification များ လုံးဝမပြပါ)
 async function loadGoalsTab() {
   try {
-    const [notifs, hist] = await Promise.all([api('/api/notifications'), api('/api/goal-score-history')]);
-    $('notifsList').innerHTML = (notifs || []).map(n => `
-      <div class="notif-card">
-        <img src="${n.logo_url || '/static/logo.jpg'}" alt="">
-        <div><div class="title">${n.title}</div><div class="msg">${n.message}</div><div class="time">${n.created_at}</div></div>
-      </div>`).join('');
+    const hist = await api('/api/goal-score-history');
     $('goalHistory').innerHTML = (hist || []).map(h => `
       <div class="goal-card">
         <div class="goal-head"><span>${h.board_date} (${h.board_type})</span><span>${h.is_completed ? '✅ Completed' : '⏳ Ongoing'}</span></div>
         ${(h.matches || []).map(m => {
           const sc = m.is_finished && m.home_score !== null ? `${m.home_score}-${m.away_score}` : 'Pending';
-          return `<div class="goal-row"><span>${m.time_text || ''} · ${m.home} vs ${m.away}</span><span>${sc}</span></div>`;
+          const badge = m.match_date && m.match_date !== h.board_date && m.date_badge ? `<span class="date-badge">${m.date_badge}</span> ` : '';
+          return `<div class="goal-row"><span>${badge}${m.time_text || ''} · ${m.home} vs ${m.away}</span><span>${sc}</span></div>`;
         }).join('')}
       </div>`).join('') || '<div class="empty">Goal Score မှတ်တမ်း မရှိသေးပါ</div>';
   } catch (e) { toast(e.message, 'error'); }
@@ -677,13 +661,6 @@ function connectSSE() {
   sse.addEventListener('slip_settled', () => {
     if (currentTab === 'slips') loadMySlips();
     if (currentTab === 'stmt') loadStatements();
-  });
-  sse.addEventListener('notification', async e => {
-    try {
-      const d = JSON.parse(e.data || '{}');
-      if (d.title || d.message) toast(`${d.title || ''}: ${d.message || ''}`, 'success');
-    } catch {}
-    if (currentTab === 'goals') loadGoalsTab();
   });
   sse.onerror = () => { sse.close(); sse = null; setTimeout(connectSSE, 5000); };
 }
