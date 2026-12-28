@@ -8,10 +8,10 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg2
@@ -73,6 +73,8 @@ ADMIN_COOKIE_NAME = "shweaoe_admin_session"
 USER_COOKIE_NAME = "shweaoe_user_session"
 USER_SESSION_DAYS = 90
 ADMIN_SESSION_DAYS = 90
+
+MMT_TZ = ZoneInfo("Asia/Yangon")
 
 _ADMIN_TOKENS: set = set()
 _subscribers: set = set()
@@ -234,7 +236,7 @@ async def no_cache_api(request: Request, call_next):
 
 
 def now_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(MMT_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def hash_password(password: str) -> str:
@@ -318,7 +320,7 @@ def format_myanmar_date_label(date_str: str) -> str:
     try:
         dt = datetime.strptime(norm, "%Y-%m-%d")
     except ValueError:
-        dt = datetime.now()
+        dt = datetime.now(MMT_TZ)
     return f"{dt.strftime('%d/%m/%Y')}({MYANMAR_DAYS[dt.weekday()]})"
 
 
@@ -392,7 +394,7 @@ def add_notification(conn, kind: str, title: str, message: str, logo_url: str = 
 
 def update_goal_score_log(conn, board_type: str = "MIX"):
     board = conn.execute("SELECT board_date FROM boards WHERE board_type = ?", (board_type,)).fetchone()
-    board_date = board["board_date"] if board else datetime.now().strftime("%Y-%m-%d")
+    board_date = board["board_date"] if board else datetime.now(MMT_TZ).strftime("%Y-%m-%d")
     rows = [dict(r) for r in conn.execute(
         "SELECT id, time_text, home, away, hdp_text, away_hdp_text, ou_text, home_score, away_score, is_finished "
         "FROM board_rows WHERE board_type = ? ORDER BY sort_order ASC, id ASC",
@@ -420,7 +422,7 @@ def update_goal_score_log(conn, board_type: str = "MIX"):
 
 
 def cleanup_old_records(conn) -> dict:
-    cutoff = (datetime.now() - timedelta(days=AUTO_DELETE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    cutoff = (datetime.now(MMT_TZ) - timedelta(days=AUTO_DELETE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
     c1 = conn.execute("DELETE FROM slips WHERE created_at < ?", (cutoff,))
     c2 = conn.execute("DELETE FROM ledger WHERE created_at < ?", (cutoff,))
     c3 = conn.execute("DELETE FROM notifications WHERE created_at < ?", (cutoff,))
@@ -450,13 +452,26 @@ def validate_mix_legs(legs: list, rules_text: str = "") -> list:
     return errors
 
 
+def _build_league_label(country: str, name: str) -> str:
+    c = " ".join((country or "").strip().split())
+    n = " ".join((name or "").strip().split())
+    if c and n:
+        if n.lower().startswith(c.lower()):
+            return n
+        return f"{c} {n}"
+    return n or c or "Other League"
+
+
 def normalize_fixture(fx: dict) -> dict:
     if isinstance(fx.get("fixture"), dict):
         fixture_obj = fx["fixture"]
         teams_obj = fx.get("teams") or {}
         goals_obj = fx.get("goals") or {}
+        league_obj = fx.get("league") or {}
         status_obj = fixture_obj.get("status") or {}
         short_status = str(status_obj.get("short") or "").upper()
+        league_country = str(league_obj.get("country") or "").strip()
+        league_name = str(league_obj.get("name") or "").strip()
         return {
             "id": str(fixture_obj.get("id") or ""),
             "home": str((teams_obj.get("home") or {}).get("name") or "").strip(),
@@ -465,7 +480,13 @@ def normalize_fixture(fx: dict) -> dict:
             "away_score": goals_obj.get("away"),
             "finished": short_status in ("FT", "AET", "PEN"),
             "date": str(fixture_obj.get("date") or ""),
+            "league_id": str(league_obj.get("id") or ""),
+            "league_name": league_name,
+            "league_country": league_country,
+            "league_label": _build_league_label(league_country, league_name),
         }
+    league_country = str(fx.get("league_country") or "").strip()
+    league_name = str(fx.get("league_name") or fx.get("league") or "").strip()
     return {
         "id": str(fx.get("id") or ""),
         "home": str(fx.get("home") or "").strip(),
@@ -474,19 +495,27 @@ def normalize_fixture(fx: dict) -> dict:
         "away_score": fx.get("away_score"),
         "finished": bool(fx.get("finished")),
         "date": str(fx.get("date") or ""),
+        "league_id": str(fx.get("league_id") or ""),
+        "league_name": league_name,
+        "league_country": league_country,
+        "league_label": str(fx.get("league_label") or _build_league_label(league_country, league_name)),
     }
 
 
 def kickoff_to_mm(date_str: str) -> str:
     if not date_str:
         return "TBD"
+    raw = str(date_str).strip()
     try:
-        s = date_str.replace("Z", "+00:00")
+        s = raw.replace("Z", "+00:00")
         dt = datetime.fromisoformat(s)
-        mm = dt + timedelta(hours=6, minutes=30)
-        return mm.strftime("%H:%M")
+        if dt.tzinfo is None:
+            # Assume API-Sports with timezone=Asia/Yangon already returned local MMT
+            return dt.strftime("%H:%M")
+        return dt.astimezone(MMT_TZ).strftime("%H:%M")
     except Exception:
-        return "TBD"
+        m = re.search(r"(\d{2}:\d{2})", raw)
+        return m.group(1) if m else "TBD"
 
 
 def _load_alias_map(conn) -> dict:
@@ -676,7 +705,7 @@ async def broadcast_event(event: str, data: dict = None):
 
 
 def init_db_sync():
-    today_str = datetime.now().strftime("%Y-%m-%d")
+    today_str = datetime.now(MMT_TZ).strftime("%Y-%m-%d")
     for _ in range(2):
         try:
             with get_conn() as conn:
@@ -1044,7 +1073,7 @@ def api_admin_login(payload: AdminLoginRequest, request: Request, response: Resp
         raise HTTPException(status_code=401, detail="Admin Password မှားယွင်းနေပါသည်။")
     token = secrets.token_urlsafe(32)
     _ADMIN_TOKENS.add(token)
-    expires = (datetime.now() + timedelta(days=ADMIN_SESSION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    expires = (datetime.now(MMT_TZ) + timedelta(days=ADMIN_SESSION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
     with get_conn() as conn:
         conn.execute(
             "INSERT INTO admin_sessions (token, expires_at) VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at",
@@ -1092,7 +1121,7 @@ def api_user_login(payload: UserLoginRequest, request: Request, response: Respon
         if not user or not verify_password(payload.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Username သို့မဟုတ် Password မှားယွင်းနေပါသည်။")
         token = secrets.token_urlsafe(32)
-        expires = (datetime.now() + timedelta(days=USER_SESSION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+        expires = (datetime.now(MMT_TZ) + timedelta(days=USER_SESSION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
         conn.execute(
             "INSERT INTO user_sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
             (token, user["id"], now_str(), expires),
@@ -1764,7 +1793,7 @@ def api_admin_summary(_: None = Depends(require_admin)):
             sunday = monday + timedelta(days=6)
             week_label = f"{monday.strftime('%d/%m')} - {sunday.strftime('%d/%m/%Y')}"
         except Exception:
-            week_key, week_label, monday, sunday = date_key, date_key, datetime.now(), datetime.now()
+            week_key, week_label, monday, sunday = date_key, date_key, datetime.now(MMT_TZ), datetime.now(MMT_TZ)
         w = weekly_map.setdefault(week_key, {**_empty_stats(), "week": week_key, "week_label": week_label, "start_date": monday.strftime("%Y-%m-%d"), "end_date": sunday.strftime("%Y-%m-%d")})
         _accumulate_slip(w, s)
     return {
@@ -1838,7 +1867,7 @@ def api_admin_statements(_: None = Depends(require_admin)):
         ).fetchall()
         rows_map = {int(r["id"]): dict(r) for r in conn.execute("SELECT * FROM board_rows").fetchall()}
         dates_map, users_today = {}, {}
-        today_key = datetime.now().strftime("%Y-%m-%d")
+        today_key = datetime.now(MMT_TZ).strftime("%Y-%m-%d")
         for s_row in slips:
             s = dict(s_row)
             try:
@@ -2009,15 +2038,48 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
             if not fx["id"]:
                 continue
             out.append({
-                "id": fx["id"], "home_api": fx["home"], "away_api": fx["away"],
+                "id": fx["id"],
+                "home_api": fx["home"],
+                "away_api": fx["away"],
                 "home_local": _translate_team_name_mem(alias_map, fx["home"]),
                 "away_local": _translate_team_name_mem(alias_map, fx["away"]),
-                "time": kickoff_to_mm(fx["date"]), "finished": fx["finished"],
-                "home_score": fx["home_score"], "away_score": fx["away_score"],
+                "time": kickoff_to_mm(fx["date"]),
+                "timezone": "MMT (UTC+6:30)",
+                "finished": fx["finished"],
+                "home_score": fx["home_score"],
+                "away_score": fx["away_score"],
+                "league_id": fx["league_id"],
+                "league_name": fx["league_name"],
+                "league_country": fx["league_country"],
+                "league_label": fx["league_label"],
                 "already_imported": fx["id"] in existing_ids,
             })
-    out.sort(key=lambda x: x["time"])
-    return {"board_type": bt, "date": norm_date, "fixtures": out, "count": len(out)}
+
+    out.sort(key=lambda x: (x["league_label"].lower(), x["time"], x["home_local"].lower()))
+
+    grouped_map = {}
+    for item in out:
+        lbl = item["league_label"]
+        grouped_map.setdefault(lbl, []).append(item)
+
+    leagues = [
+        {
+            "index": idx + 1,
+            "league_label": lbl,
+            "count": len(matches),
+            "matches": matches,
+        }
+        for idx, (lbl, matches) in enumerate(grouped_map.items())
+    ]
+
+    return {
+        "board_type": bt,
+        "date": norm_date,
+        "timezone": "MMT (UTC+6:30)",
+        "fixtures": out,
+        "leagues": leagues,
+        "count": len(out),
+    }
 
 
 @app.post("/api/admin/import-selected")
