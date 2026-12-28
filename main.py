@@ -70,10 +70,6 @@ AUTO_DELETE_DAYS = 7
 MAX_BALANCE_LIMIT = 10_000_000
 CLOSE_HOUR = 11
 CLOSE_MINUTE = 0
-RULES_SYNC_VERSION = "v2"
-
-MSG_CLOSED = "ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ"
-MSG_MAX_BD = "အများဆုံး ထိုးကြေး 500000 ထိသာရပါသည်"
 
 ADMIN_PIN = os.getenv("SHWEAOE_ADMIN_PIN", "ye+pan=shwepoehwlar")
 ADMIN_COOKIE_NAME = "shweaoe_admin_session"
@@ -253,6 +249,7 @@ def now_str() -> str:
 
 def is_past_closing_time(now_dt: Optional[datetime] = None) -> bool:
     dt = now_dt or datetime.now(MMT_TZ)
+    # 11:00:59 အထိ တင်လို့ရပြီး 11:01:00 ကျော်မှ ပိတ်ချိန်ကျော်လွန်သည်ဟု သတ်မှတ်သည်
     return (dt.hour, dt.minute) > (CLOSE_HOUR, CLOSE_MINUTE)
 
 
@@ -271,6 +268,7 @@ def is_match_closed_by_kickoff(time_text: Optional[str], board_date: Optional[st
     except ValueError:
         base_date = dt.date()
     kickoff_dt = datetime(base_date.year, base_date.month, base_date.day, hh, mm, tzinfo=MMT_TZ)
+    # ပွဲမစခင် 1 မိနစ်အလိုထိသာ တင်၍ရသည် (kickoff - 60s ထက် ကျော်လျှင် ပိတ်သည်)
     return dt >= (kickoff_dt - timedelta(minutes=1))
 
 
@@ -893,16 +891,6 @@ def init_db_sync():
                     "INSERT INTO boards (board_type, title, board_date, rules_text, is_locked, lock_reason) VALUES (?, ?, ?, ?, 0, '') ON CONFLICT (board_type) DO NOTHING",
                     ("BD", "BD ဇယား", today_str, DEFAULT_RULES_BD),
                 )
-
-                sync_row = conn.execute("SELECT value FROM settings WHERE key = 'rules_sync_version'").fetchone()
-                if not sync_row or str(sync_row["value"]) != RULES_SYNC_VERSION:
-                    conn.execute("UPDATE boards SET rules_text = ? WHERE board_type = 'MIX'", (DEFAULT_RULES_MIX,))
-                    conn.execute("UPDATE boards SET rules_text = ? WHERE board_type = 'BD'", (DEFAULT_RULES_BD,))
-                    conn.execute(
-                        "INSERT INTO settings (key, value) VALUES ('rules_sync_version', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-                        (RULES_SYNC_VERSION,),
-                    )
-
                 for k, v in [
                     ("football_api_url", ""), ("football_api_key", ""),
                     ("yzm_tax_rate", str(YZM_TAX_RATE)), ("bd_tax_rate", str(BD_TAX_RATE)),
@@ -1367,7 +1355,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
     now_mmt = datetime.now(MMT_TZ)
 
     if is_past_closing_time(now_mmt):
-        raise HTTPException(status_code=400, detail=MSG_CLOSED)
+        raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
 
     with get_conn() as conn:
         cleanup_old_records(conn)
@@ -1379,7 +1367,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         if mode == "MIX" and stake > MAX_STAKE:
             raise HTTPException(status_code=400, detail=f"မောင်း လောင်းကြေး 1 မှ {MAX_STAKE:,} ကျပ်အတွင်း ထည့်ပါ။")
         if mode == "SINGLE" and stake > MAX_BD_STAKE:
-            raise HTTPException(status_code=400, detail=MSG_MAX_BD)
+            raise HTTPException(status_code=400, detail="အများဆုံး ထိုးကြေး 500000 ထိသာရပါသည်")
         if stake > float(user["balance"]):
             raise HTTPException(status_code=400, detail="ငွေမလုံလောက်၍ တင်မရပါ။")
 
@@ -1397,7 +1385,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
                 if is_match_closed_by_kickoff(r["time_text"], board_date, now_mmt):
-                    raise HTTPException(status_code=400, detail=MSG_CLOSED)
+                    raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
                 if not leg.get("hdp_text"):
                     leg["hdp_text"] = r["hdp_text"] or "-"
                 if not leg.get("away_hdp_text"):
@@ -1422,7 +1410,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             board = conn.execute("SELECT * FROM boards WHERE board_type = 'BD'").fetchone()
             board_date = board["board_date"] if board else now_mmt.strftime("%Y-%m-%d")
             if is_match_closed_by_kickoff(row["time_text"], board_date, now_mmt):
-                raise HTTPException(status_code=400, detail=MSG_CLOSED)
+                raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
             if not leg.get("hdp_text"):
                 leg["hdp_text"] = row["hdp_text"] or "-"
             if not leg.get("away_hdp_text"):
@@ -1677,7 +1665,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
         board = conn.execute("SELECT * FROM boards WHERE board_type = ?", (bt,)).fetchone()
         if not board:
             raise HTTPException(status_code=404, detail="Board not found")
-        board_date = (normalize_api_date(payload.board_date) or payload.board_date or board["board_date"]).strip()
+        board_date = (payload.board_date or board["board_date"]).strip()
         rules_text = payload.rules_text if payload.rules_text is not None else board["rules_text"]
         conn.execute("UPDATE boards SET board_date = ?, rules_text = ?, is_locked = 0, lock_reason = '' WHERE board_type = ?", (board_date, rules_text, bt))
         if bt == "BD" and payload.slot_time:
@@ -1693,7 +1681,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
     if notif_payload:
         await broadcast_push(notif_payload["title"], notif_payload["message"])
         await broadcast_event("notification", notif_payload)
-    return {"ok": True, "board_date": board_date, "board_date_label": format_myanmar_date_label(board_date)}
+    return {"ok": True, "board_date": board_date}
 
 
 @app.post("/api/admin/bd-slots/lock")
@@ -2219,11 +2207,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
         if bt in ("MIX", "BD"):
             update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows), "board_date": import_date})
-    return {
-        "ok": True, "board_type": bt, "board_date": import_date,
-        "board_date_label": format_myanmar_date_label(import_date),
-        "added": len(added_rows), "skipped": skipped, "rows": added_rows,
-    }
+    return {"ok": True, "board_type": bt, "board_date": import_date, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
 
 
 if __name__ == "__main__":
