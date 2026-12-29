@@ -280,6 +280,7 @@ let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
 let swRegistration = null;
+let _pushSetupChain = Promise.resolve();
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -296,34 +297,60 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
 }
 
-async function setupUserPush(requestPermissionIfNeeded = false) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+function setupUserPush(requestPermissionIfNeeded = false) {
+  _pushSetupChain = _pushSetupChain
+    .then(() => _setupUserPushImpl(requestPermissionIfNeeded))
+    .catch(() => {});
+  return _pushSetupChain;
+}
+
+async function _setupUserPushImpl(requestPermissionIfNeeded = false) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    console.warn('[PUSH] not supported');
+    return;
+  }
   try {
     swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     let perm = Notification.permission;
     if (perm === 'default' && requestPermissionIfNeeded) {
       perm = await Notification.requestPermission();
     }
-    if (perm !== 'granted') return;
+    if (perm !== 'granted') { console.warn('[PUSH] permission =', perm); return; }
 
     const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
     const vapidKey = (await keyRes.text()).trim();
-    if (!vapidKey) return;
+    if (!vapidKey) {
+      console.warn('[PUSH] VAPID public key empty');
+      toast('Push setup failed: VAPID key empty', 'error');
+      return;
+    }
 
+    const curKey = urlBase64ToUint8Array(vapidKey);
     let sub = await swRegistration.pushManager.getSubscription();
+    if (sub) {
+      const oldKeyRaw = sub.options && sub.options.applicationServerKey ? sub.options.applicationServerKey : null;
+      if (oldKeyRaw) {
+        const oldKey = new Uint8Array(oldKeyRaw);
+        const same = oldKey.length === curKey.length && oldKey.every((b, i) => b === curKey[i]);
+        if (!same) { try { await sub.unsubscribe(); } catch (_) {} sub = null; }
+      }
+    }
     if (!sub) {
       sub = await swRegistration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        applicationServerKey: curKey,
       });
     }
-    await fetch('/api/push/subscribe', {
+    const r = await fetch('/api/push/subscribe', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
     });
-  } catch {}
+    console.log('[PUSH] user subscribed', sub.endpoint.slice(0, 50), r.status);
+  } catch (e) {
+    console.warn('[PUSH] user setup failed:', e);
+  }
 }
 
 function getMMTNow() {
@@ -714,6 +741,19 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDock();
   };
   $('submitSlipBtn').onclick = submitSlip;
+
+  document.addEventListener('pointerdown', function () {
+    if (currentUser && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      setupUserPush(true);
+    }
+  }, { once: true });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'resubscribe') setupUserPush(false);
+    });
+  }
+
   checkSession();
 });
 </script>
