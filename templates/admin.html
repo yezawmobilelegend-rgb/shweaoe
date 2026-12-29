@@ -529,6 +529,7 @@ let editingUserId = null;
 let currentBdSlipId = null;
 let currentTab = 'users';
 let swRegistration = null;
+let _pushSetupChain = Promise.resolve();
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -545,34 +546,60 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
 }
 
-async function setupAdminPush(requestPermissionIfNeeded = false) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+function setupAdminPush(requestPermissionIfNeeded = false) {
+  _pushSetupChain = _pushSetupChain
+    .then(() => _setupAdminPushImpl(requestPermissionIfNeeded))
+    .catch(() => {});
+  return _pushSetupChain;
+}
+
+async function _setupAdminPushImpl(requestPermissionIfNeeded = false) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    console.warn('[PUSH] not supported');
+    return;
+  }
   try {
     swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     let perm = Notification.permission;
     if (perm === 'default' && requestPermissionIfNeeded) {
       perm = await Notification.requestPermission();
     }
-    if (perm !== 'granted') return;
+    if (perm !== 'granted') { console.warn('[PUSH] permission =', perm); return; }
 
     const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
     const vapidKey = (await keyRes.text()).trim();
-    if (!vapidKey) return;
+    if (!vapidKey) {
+      console.warn('[PUSH] VAPID public key empty');
+      toast('Push setup failed: VAPID key empty', 'error');
+      return;
+    }
 
+    const curKey = urlBase64ToUint8Array(vapidKey);
     let sub = await swRegistration.pushManager.getSubscription();
+    if (sub) {
+      const oldKeyRaw = sub.options && sub.options.applicationServerKey ? sub.options.applicationServerKey : null;
+      if (oldKeyRaw) {
+        const oldKey = new Uint8Array(oldKeyRaw);
+        const same = oldKey.length === curKey.length && oldKey.every((b, i) => b === curKey[i]);
+        if (!same) { try { await sub.unsubscribe(); } catch (_) {} sub = null; }
+      }
+    }
     if (!sub) {
       sub = await swRegistration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        applicationServerKey: curKey,
       });
     }
-    await fetch('/api/push/subscribe', {
+    const r = await fetch('/api/push/subscribe', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...sub.toJSON(), role: 'admin' }),
     });
-  } catch {}
+    console.log('[PUSH] admin subscribed', sub.endpoint.slice(0, 50), r.status);
+  } catch (e) {
+    console.warn('[PUSH] admin setup failed:', e);
+  }
 }
 
 async function api(path, opts = {}) {
@@ -1214,7 +1241,8 @@ async function loadSettings() {
     $('apiUrl').value = s.football_api_url || '';
     $('apiKey').value = s.football_api_key || '';
     const ps = await api('/api/admin/push-stats');
-    $('pushStats').textContent = `Push subscriptions: ${ps.subscriptions} (Admin: ${ps.admin_subscriptions}, User: ${ps.user_subscriptions}) · WebPush: ${ps.webpush_available ? '✅' : '❌'}`;
+    const vapidLen = ps.vapid_public_len ?? '-';
+    $('pushStats').textContent = `Push subscriptions: ${ps.subscriptions} (Admin: ${ps.admin_subscriptions}, User: ${ps.user_subscriptions}) · WebPush: ${ps.webpush_available ? '✅' : '❌'} · VAPID: ${vapidLen} chars`;
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -1230,16 +1258,31 @@ async function sendNotify() {
   const m = $('notifMsg').value.trim();
   if (!m) { toast('Message ထည့်ပါ', 'error'); return; }
   try {
-    await api('/api/admin/notify', { method: 'POST', body: JSON.stringify({ title: t, message: m }) });
+    const res = await api('/api/admin/notify', { method: 'POST', body: JSON.stringify({ title: t, message: m }) });
     $('notifMsg').value = '';
-    toast('Notification ပို့ပြီးပါပြီ', 'success');
+    const p = res.push || {};
+    if (p.ok && p.sent > 0) {
+      toast(`Notification ပို့ပြီးပါပြီ (push ${p.sent}/${p.total})`, 'success');
+    } else if (p.total === 0) {
+      toast('Notification သိမ်းပြီး (push subscriber မရှိပါ)', 'success');
+    } else {
+      const err = (p.errors || []).join(' | ') || 'push failed';
+      toast(`Notification သိမ်းပြီး · push ❌ ${p.sent}/${p.total} — ${err}`, 'error');
+    }
   } catch (e) { toast(e.message, 'error'); }
 }
 
 async function testPush() {
   try {
-    await api('/api/admin/test-push', { method: 'POST' });
-    toast('Test push ပို့ပြီးပါပြီ', 'success');
+    const res = await api('/api/admin/test-push', { method: 'POST' });
+    console.log('[TEST PUSH RESULT]', res);
+    if (res.ok && res.sent > 0) {
+      toast(`Test push ✅ sent ${res.sent}/${res.total}`, 'success');
+    } else {
+      const err = (res.errors || []).join(' | ') || 'reason unknown';
+      toast(`Push ❌ sent ${res.sent}/${res.total} — ${err}`, 'error');
+      alert('Push result:\n' + JSON.stringify(res, null, 2));
+    }
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -1338,6 +1381,19 @@ document.addEventListener('DOMContentLoaded', () => {
   $('notifSendBtn').onclick = sendNotify;
   $('testPushBtn').onclick = testPush;
   $('cleanupBtn').onclick = runCleanup;
+
+  document.addEventListener('pointerdown', function () {
+    const app = document.getElementById('adminApp');
+    if (app && !app.classList.contains('hidden') && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      setupAdminPush(true);
+    }
+  }, { once: true });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'resubscribe') setupAdminPush(false);
+    });
+  }
 
   checkAuth();
 });
