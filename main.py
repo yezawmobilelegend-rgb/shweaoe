@@ -693,22 +693,47 @@ def get_or_create_vapid_keys(conn) -> tuple:
     return priv, pub
 
 
-def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url: str = "/") -> tuple:
-    if not WEBPUSH_AVAILABLE or not private_key:
-        return 0, []
+def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url: str = "/") -> dict:
+    result = {
+        "total": len(subs),
+        "sent": 0,
+        "failed": 0,
+        "dead": [],
+        "errors": [],
+    }
+    if not WEBPUSH_AVAILABLE:
+        err = "pywebpush not installed"
+        print(f"[PUSH ERR] {err}", flush=True)
+        result["errors"].append(err)
+        result["failed"] = len(subs)
+        return result
+    if not private_key:
+        err = "VAPID private key missing"
+        print(f"[PUSH ERR] {err}", flush=True)
+        result["errors"].append(err)
+        result["failed"] = len(subs)
+        return result
+
     payload = json.dumps({"title": title, "message": message, "url": url}, ensure_ascii=False)
-    vapid_claims = {"sub": "mailto:admin@shweaoe.local"}
-    sent = 0
-    dead = []
+    vapid_claims = {"sub": os.getenv("VAPID_SUBJECT", "mailto:admin@shweaoe.local")}
+
+    pem_text = private_key.replace("\\n", "\n").strip()
     try:
-        vapid_obj = Vapid.from_pem(private_key.encode("utf-8"))
-    except Exception:
-        return 0, []
+        vapid_obj = Vapid.from_pem(pem_text.encode("utf-8"))
+    except Exception as e:
+        err = f"Vapid.from_pem failed: {type(e).__name__}: {e}"
+        print(f"[PUSH ERR] {err}", flush=True)
+        result["errors"].append(err)
+        result["failed"] = len(subs)
+        return result
+
     for sub in subs:
+        ep = sub.get("endpoint") or ""
+        ep_short = ep[:45]
         try:
-            webpush(
+            resp = webpush(
                 subscription_info={
-                    "endpoint": sub["endpoint"],
+                    "endpoint": ep,
                     "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
                 },
                 data=payload,
@@ -716,41 +741,89 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
                 vapid_claims=vapid_claims,
                 timeout=10,
             )
-            sent += 1
+            status_code = getattr(resp, "status_code", 201)
+            result["sent"] += 1
+            print(f"[PUSH OK] status={status_code} role={sub.get('role')} ep={ep_short}...", flush=True)
         except WebPushException as e:
-            code = getattr(getattr(e, "response", None), "status_code", None)
+            resp = getattr(e, "response", None)
+            code = getattr(resp, "status_code", None) if resp is not None else None
+            body = ""
+            if resp is not None:
+                try:
+                    body = (resp.text or "")[:200]
+                except Exception:
+                    body = ""
+            err_msg = f"WebPushException status={code} ep={ep_short}... msg={e} body={body}"
+            result["failed"] += 1
+            result["errors"].append(err_msg)
+            print(f"[PUSH FAIL] {err_msg}", flush=True)
             if code in (404, 410):
-                dead.append(sub["endpoint"])
-        except Exception:
-            pass
-    return sent, dead
+                result["dead"].append(ep)
+        except Exception as e:
+            err_msg = f"{type(e).__name__} ep={ep_short}...: {e}"
+            result["failed"] += 1
+            result["errors"].append(err_msg)
+            print(f"[PUSH ERR] {err_msg}", flush=True)
+
+    print(
+        f"[PUSH SUMMARY] total={result['total']} sent={result['sent']} "
+        f"failed={result['failed']} dead={len(result['dead'])}",
+        flush=True,
+    )
+    return result
 
 
-async def broadcast_push(title: str, message: str, target: str = "all", url: Optional[str] = None):
-    if not WEBPUSH_AVAILABLE:
-        return
+async def broadcast_push(title: str, message: str, target: str = "all", url: Optional[str] = None) -> dict:
     target_role = (target or "all").lower()
     target_url = url or ("/admin" if target_role == "admin" else "/")
+    summary = {
+        "ok": False,
+        "target": target_role,
+        "total": 0,
+        "sent": 0,
+        "failed": 0,
+        "expired_removed": 0,
+        "errors": [],
+    }
+    if not WEBPUSH_AVAILABLE:
+        summary["errors"].append("WEBPUSH_AVAILABLE is False")
+        return summary
     try:
         with get_conn() as conn:
             if target_role == "admin":
-                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE role = 'admin'").fetchall()]
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth, role FROM push_subscriptions WHERE role = 'admin'").fetchall()]
             elif target_role == "user":
-                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE role <> 'admin'").fetchall()]
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth, role FROM push_subscriptions WHERE role <> 'admin'").fetchall()]
             else:
-                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth, role FROM push_subscriptions").fetchall()]
+            summary["total"] = len(subs)
             if not subs:
-                return
+                print(f"[PUSH SUMMARY] target={target_role} total=0 (no subscriptions)", flush=True)
+                return summary
             priv, _ = get_or_create_vapid_keys(conn)
         if not priv:
-            return
-        _, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv, target_url)
+            summary["errors"].append("VAPID private key is empty")
+            return summary
+
+        res = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv, target_url)
+        dead = res.get("dead") or []
         if dead:
             with get_conn() as conn:
                 for ep in dead:
                     conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (ep,))
-    except Exception:
-        pass
+        summary.update({
+            "ok": res["sent"] > 0,
+            "sent": res["sent"],
+            "failed": res["failed"],
+            "expired_removed": len(dead),
+            "errors": res["errors"],
+        })
+        return summary
+    except Exception as e:
+        err = f"broadcast_push exception: {type(e).__name__}: {e}"
+        print(f"[PUSH ERR] {err}", flush=True)
+        summary["errors"].append(err)
+        return summary
 
 
 async def broadcast_event(event: str, data: dict = None):
@@ -1067,7 +1140,7 @@ class SettleSlipRequest(BaseModel):
     legs: Optional[List[LegItem]] = None
 
 class NotifyRequest(BaseModel):
-    title: str
+    title: str = "ရွှေအိုး"
     message: str
 
 class PushSubscriptionRequest(BaseModel):
@@ -1796,9 +1869,10 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
             update_goal_score_log(conn, "MIX")
             notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်းထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"board": bt, "board_date": board_date})
+    push_res = None
     if notif_payload:
-        await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
-    return {"ok": True, "board_date": board_date}
+        push_res = await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
+    return {"ok": True, "board_date": board_date, "push": push_res}
 
 
 @app.post("/api/admin/bd-slots/lock")
@@ -1812,9 +1886,10 @@ async def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_a
             add_notification(conn, "BD_RELEASE", "BD ကြေးထွက်ရှိပြီ", f"{slot} BD ထွက်ရှိပါပြီ", is_admin=0)
             notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{slot} BD ထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"slot": slot, "locked": payload.locked})
+    push_res = None
     if notif_payload:
-        await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
-    return {"ok": True, "slot_time": slot, "locked": payload.locked}
+        push_res = await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
+    return {"ok": True, "slot_time": slot, "locked": payload.locked, "push": push_res}
 
 
 @app.post("/api/slips/{slip_id}/settle")
@@ -2144,20 +2219,25 @@ async def api_save_settings(payload: ApiConfigRequest, _: None = Depends(require
 
 @app.post("/api/admin/notify")
 async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_admin)):
-    title = payload.title.strip() or "ရွှေအိုး"
-    message = payload.message.strip()
+    title = (payload.title or "ရွှေအိုး").strip()
+    message = (payload.message or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="Message is required")
     with get_conn() as conn:
         add_notification(conn, "ADMIN", title, message, is_admin=0)
-    await broadcast_push(title, message, target="user", url="/")
-    return {"ok": True}
+    push_res = await broadcast_push(title, message, target="user", url="/")
+    return {"ok": True, "push": push_res}
 
 
 @app.post("/api/admin/test-push")
-async def api_test_push(_: None = Depends(require_admin)):
-    await broadcast_push("စမ်းသပ် Notification", "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။", target="all", url="/")
-    return {"ok": True}
+async def api_test_push(target: str = Query(default="all"), _: None = Depends(require_admin)):
+    push_res = await broadcast_push(
+        "စမ်းသပ် Notification",
+        "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။",
+        target=target,
+        url="/",
+    )
+    return push_res
 
 
 @app.get("/api/push/vapid-public")
