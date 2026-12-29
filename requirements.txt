@@ -1,10 +1,8 @@
 fastapi
-uvicorn
-jinja2
-python-multipart
+uvicorn[standard]
 httpx
 psycopg2-binary
-Pillow
 pywebpush
 py-vapid
 cryptography
+Pillow
