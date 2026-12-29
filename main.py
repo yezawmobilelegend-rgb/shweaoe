@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 try:
     from pywebpush import webpush, WebPushException
@@ -193,7 +194,7 @@ def ensure_pwa_icons():
 def serve_manifest():
     path = STATIC_DIR / "manifest.json"
     if path.exists():
-        return FileResponse(path, media_type="application/manifest+json")
+        return FileResponse(path, media_type="application/manifest+json; charset=utf-8")
     manifest = {
         "id": "/",
         "name": "ရွှေအိုး · 555 Mix & BD Board",
@@ -208,7 +209,7 @@ def serve_manifest():
             {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     }
-    return Response(content=json.dumps(manifest, ensure_ascii=False), media_type="application/manifest+json")
+    return Response(content=json.dumps(manifest, ensure_ascii=False), media_type="application/manifest+json; charset=utf-8")
 
 
 @app.get("/static/admin-manifest.json")
@@ -227,10 +228,25 @@ def serve_admin_manifest():
             {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
         ],
     }
-    return Response(content=json.dumps(manifest, ensure_ascii=False), media_type="application/manifest+json")
+    return Response(content=json.dumps(manifest, ensure_ascii=False), media_type="application/manifest+json; charset=utf-8")
 
 
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+class FallbackStaticFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404 and path in ("icon-192.png", "icon-512.png"):
+                try:
+                    logo = Path(self.directory) / "logo.jpg"
+                    if logo.exists():
+                        return await super().get_response("logo.jpg", scope)
+                except Exception:
+                    pass
+            raise
+
+
+app.mount("/static", FallbackStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.middleware("http")
@@ -693,6 +709,24 @@ def get_or_create_vapid_keys(conn) -> tuple:
     return priv, pub
 
 
+def _load_vapid_key(private_key: str):
+    pem_text = (private_key or "").replace("\\n", "\n").strip()
+    loaders = []
+    if Vapid is not None:
+        if hasattr(Vapid, "from_pem"):
+            loaders.append(lambda: Vapid.from_pem(pem_text.encode("utf-8")))
+            loaders.append(lambda: Vapid.from_pem(pem_text))
+        if hasattr(Vapid, "from_string"):
+            loaders.append(lambda: Vapid.from_string(pem_text))
+    last = None
+    for fn in loaders:
+        try:
+            return fn()
+        except Exception as e:
+            last = e
+    raise last or RuntimeError("No Vapid loader available")
+
+
 def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url: str = "/") -> dict:
     result = {
         "total": len(subs),
@@ -715,13 +749,12 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
         return result
 
     payload = json.dumps({"title": title, "message": message, "url": url}, ensure_ascii=False)
-    vapid_claims = {"sub": os.getenv("VAPID_SUBJECT", "mailto:admin@shweaoe.local")}
+    vapid_claims = {"sub": os.getenv("VAPID_SUBJECT", "mailto:admin@shweaoe.com")}
 
-    pem_text = private_key.replace("\\n", "\n").strip()
     try:
-        vapid_obj = Vapid.from_pem(pem_text.encode("utf-8"))
+        vapid_obj = _load_vapid_key(private_key)
     except Exception as e:
-        err = f"Vapid.from_pem failed: {type(e).__name__}: {e}"
+        err = f"VAPID key load failed: {type(e).__name__}: {e}"
         print(f"[PUSH ERR] {err}", flush=True)
         result["errors"].append(err)
         result["failed"] = len(subs)
@@ -731,16 +764,27 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
         ep = sub.get("endpoint") or ""
         ep_short = ep[:45]
         try:
-            resp = webpush(
-                subscription_info={
-                    "endpoint": ep,
-                    "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
-                },
-                data=payload,
-                vapid_private_key=vapid_obj,
-                vapid_claims=vapid_claims,
-                timeout=10,
-            )
+            sub_info = {
+                "endpoint": ep,
+                "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
+            }
+            try:
+                resp = webpush(
+                    subscription_info=sub_info,
+                    data=payload,
+                    vapid_private_key=vapid_obj,
+                    vapid_claims=vapid_claims,
+                    timeout=10,
+                    ttl=3600,
+                )
+            except TypeError:
+                resp = webpush(
+                    subscription_info=sub_info,
+                    data=payload,
+                    vapid_private_key=vapid_obj,
+                    vapid_claims=vapid_claims,
+                    timeout=10,
+                )
             status_code = getattr(resp, "status_code", 201)
             result["sent"] += 1
             print(f"[PUSH OK] status={status_code} role={sub.get('role')} ep={ep_short}...", flush=True)
@@ -1037,7 +1081,7 @@ def init_db_sync():
 
 
 async def background_init_and_cleanup():
-    ensure_pwa_icons()
+    await asyncio.to_thread(ensure_pwa_icons)
     await asyncio.to_thread(init_db_sync)
     while True:
         try:
@@ -1188,10 +1232,15 @@ def admin_portal():
 
 @app.get("/sw.js")
 def serve_sw():
-    path = STATIC_DIR / "sw.js"
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="sw.js not found")
-    return FileResponse(path, media_type="application/javascript", headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"})
+    for fname in ("sw.js", "sw.json"):
+        path = STATIC_DIR / fname
+        if path.exists():
+            return FileResponse(
+                path,
+                media_type="application/javascript; charset=utf-8",
+                headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+            )
+    raise HTTPException(status_code=404, detail="sw.js not found")
 
 
 @app.get("/api/events")
@@ -1265,7 +1314,17 @@ def api_admin_push_stats(_: None = Depends(require_admin)):
         subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions").fetchone()["c"])
         admin_subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions WHERE role = 'admin'").fetchone()["c"])
         user_subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions WHERE role <> 'admin'").fetchone()["c"])
-    return {"subscriptions": subs, "admin_subscriptions": admin_subs, "user_subscriptions": user_subs, "webpush_available": WEBPUSH_AVAILABLE}
+        priv, pub = get_or_create_vapid_keys(conn)
+    return {
+        "subscriptions": subs,
+        "admin_subscriptions": admin_subs,
+        "user_subscriptions": user_subs,
+        "webpush_available": WEBPUSH_AVAILABLE,
+        "crypto_available": CRYPTO_AVAILABLE,
+        "vapid_public_len": len(pub or ""),
+        "vapid_private_present": bool(priv),
+        "vapid_subject": os.getenv("VAPID_SUBJECT", "mailto:admin@shweaoe.com"),
+    }
 
 
 @app.get("/api/admin/notifications")
@@ -2244,7 +2303,7 @@ async def api_test_push(target: str = Query(default="all"), _: None = Depends(re
 def api_push_vapid_public():
     with get_conn() as conn:
         _, pub = get_or_create_vapid_keys(conn)
-    return Response(content=pub or "", media_type="text/plain")
+    return Response(content=pub or "", media_type="text/plain; charset=utf-8")
 
 
 @app.post("/api/push/subscribe")
