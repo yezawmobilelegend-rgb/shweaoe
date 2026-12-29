@@ -279,6 +279,7 @@ let currentUser = null;
 let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
+let swRegistration = null;
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -286,6 +287,43 @@ function toast(msg, kind = 'info') {
   t.className = 'toast ' + kind;
   clearTimeout(t._timer);
   t._timer = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
+}
+
+async function setupUserPush(requestPermissionIfNeeded = false) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  try {
+    swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    let perm = Notification.permission;
+    if (perm === 'default' && requestPermissionIfNeeded) {
+      perm = await Notification.requestPermission();
+    }
+    if (perm !== 'granted') return;
+
+    const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
+    const vapidKey = (await keyRes.text()).trim();
+    if (!vapidKey) return;
+
+    let sub = await swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      sub = await swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
+    });
+  } catch {}
 }
 
 function getMMTNow() {
@@ -344,6 +382,7 @@ async function doLogin() {
   try {
     currentUser = await api('/api/users/login', { method: 'POST', body: JSON.stringify({ username, password }) });
     showApp();
+    await setupUserPush(true);
   } catch (e) {
     $('loginErr').textContent = e.message;
   }
@@ -369,6 +408,7 @@ function showApp() {
   loadBoard('MIX');
   loadBoard('BD');
   connectSSE();
+  setupUserPush(false);
 }
 
 async function loadBoard(type) {
@@ -384,7 +424,7 @@ function isPicked(rowId, market, pick) {
   return selectedLegs.some(l => String(l.row_id) === String(rowId) && l.market === market && l.pick === pick);
 }
 
-function togglePick(boardType, row, market, pick, label, odds = 2.0) {
+function togglePick(boardType, row, market, pick, label, odds) {
   const nowObj = getMMTNow();
   const bDate = boards[boardType]?.meta?.board_date || '';
   if (isPastBoardClose11(nowObj, bDate)) {
@@ -412,7 +452,7 @@ function togglePick(boardType, row, market, pick, label, odds = 2.0) {
       market,
       pick,
       label,
-      odds: 2.0,
+      odds: odds || 2.0,
       outcome: 'PENDING',
       pct: 0,
       hdp_text: row.hdp_text || '-',
@@ -493,12 +533,15 @@ window.onPick = function(type, rowId, market, pick) {
   const row = (boards[type].rows || []).find(r => r.id === rowId);
   if (!row) return;
   let label = '';
+  let odds = 2.0;
   if (market === 'HDP') {
     label = pick === 'HOME' ? `${row.home} (${row.hdp_text || '-'})` : `${row.away} (${row.away_hdp_text || '-'})`;
+    odds = pick === 'HOME' ? (row.home_odds || 1.9) : (row.away_odds || 1.9);
   } else {
     label = `${row.home} ${pick === 'OVER' ? 'Over' : 'Under'} (${row.ou_text || '-'})`;
+    odds = pick === 'OVER' ? (row.over_odds || 1.9) : (row.under_odds || 1.9);
   }
-  togglePick(type, row, market, pick, label, 2.0);
+  togglePick(type, row, market, pick, label, odds);
 };
 
 function renderDock() {
@@ -561,7 +604,7 @@ async function submitSlip() {
     return;
   }
 
-  const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => ({ ...rest, odds: 2.0 }));
+  const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => rest);
   try {
     const res = await api('/api/slips', {
       method: 'POST',
