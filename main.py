@@ -693,10 +693,10 @@ def get_or_create_vapid_keys(conn) -> tuple:
     return priv, pub
 
 
-def _do_webpush_send(subs: list, title: str, message: str, private_key: str) -> tuple:
+def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url: str = "/") -> tuple:
     if not WEBPUSH_AVAILABLE or not private_key:
         return 0, []
-    payload = json.dumps({"title": title, "message": message})
+    payload = json.dumps({"title": title, "message": message, "url": url}, ensure_ascii=False)
     vapid_claims = {"sub": "mailto:admin@shweaoe.local"}
     sent = 0
     dead = []
@@ -726,18 +726,25 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str) -> 
     return sent, dead
 
 
-async def broadcast_push(title: str, message: str):
+async def broadcast_push(title: str, message: str, target: str = "all", url: Optional[str] = None):
     if not WEBPUSH_AVAILABLE:
         return
+    target_role = (target or "all").lower()
+    target_url = url or ("/admin" if target_role == "admin" else "/")
     try:
         with get_conn() as conn:
-            subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
+            if target_role == "admin":
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE role = 'admin'").fetchall()]
+            elif target_role == "user":
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE role <> 'admin'").fetchall()]
+            else:
+                subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()]
             if not subs:
                 return
             priv, _ = get_or_create_vapid_keys(conn)
         if not priv:
             return
-        _, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv)
+        _, dead = await asyncio.to_thread(_do_webpush_send, subs, title, message, priv, target_url)
         if dead:
             with get_conn() as conn:
                 for ep in dead:
@@ -795,10 +802,10 @@ def init_db_sync():
                         away TEXT NOT NULL DEFAULT '',
                         away_hdp_text TEXT NOT NULL DEFAULT '-',
                         ou_text TEXT NOT NULL DEFAULT '-',
-                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
-                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
-                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
-                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 2.0,
+                        home_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        away_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        over_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
+                        under_odds DOUBLE PRECISION NOT NULL DEFAULT 1.90,
                         home_score INTEGER,
                         away_score INTEGER,
                         is_finished INTEGER NOT NULL DEFAULT 0,
@@ -865,6 +872,7 @@ def init_db_sync():
                         endpoint TEXT UNIQUE NOT NULL,
                         p256dh TEXT NOT NULL,
                         auth TEXT NOT NULL,
+                        role TEXT NOT NULL DEFAULT 'user',
                         user_id INTEGER,
                         created_at TEXT NOT NULL
                     )
@@ -886,6 +894,7 @@ def init_db_sync():
                         created_at TEXT NOT NULL DEFAULT ''
                     )
                 """)
+                conn.execute("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
                 conn.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS user_id INTEGER")
                 conn.execute("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS is_admin INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE slips ADD COLUMN IF NOT EXISTS settled_at TEXT NOT NULL DEFAULT ''")
@@ -908,14 +917,9 @@ def init_db_sync():
                 ]:
                     conn.execute(f"ALTER TABLE slips ADD COLUMN IF NOT EXISTS {col} {ddl}")
 
-                # Backfill old board_rows match_date & normalize odds to 2.0 (Myanmar manual odds mode)
                 conn.execute(
                     "UPDATE board_rows SET match_date = (SELECT board_date FROM boards WHERE boards.board_type = board_rows.board_type) "
                     "WHERE (match_date IS NULL OR match_date = '') AND time_text <> ''"
-                )
-                conn.execute(
-                    "UPDATE board_rows SET home_odds = 2.0, away_odds = 2.0, over_odds = 2.0, under_odds = 2.0 "
-                    "WHERE home_odds <> 2.0 OR away_odds <> 2.0 OR over_odds <> 2.0 OR under_odds <> 2.0"
                 )
 
                 conn.execute(
@@ -1069,6 +1073,7 @@ class NotifyRequest(BaseModel):
 class PushSubscriptionRequest(BaseModel):
     endpoint: str
     keys: dict
+    role: Optional[str] = "user"
 
 class AliasRequest(BaseModel):
     api_name: str
@@ -1185,7 +1190,9 @@ def api_admin_session(request: Request):
 def api_admin_push_stats(_: None = Depends(require_admin)):
     with get_conn() as conn:
         subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions").fetchone()["c"])
-    return {"subscriptions": subs, "webpush_available": WEBPUSH_AVAILABLE}
+        admin_subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions WHERE role = 'admin'").fetchone()["c"])
+        user_subs = int(conn.execute("SELECT COUNT(*) c FROM push_subscriptions WHERE role <> 'admin'").fetchone()["c"])
+    return {"subscriptions": subs, "admin_subscriptions": admin_subs, "user_subscriptions": user_subs, "webpush_available": WEBPUSH_AVAILABLE}
 
 
 @app.get("/api/admin/notifications")
@@ -1480,7 +1487,6 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
                 ).fetchone()
                 if not r or (r["board_type"] or "").upper() != "MIX":
                     raise HTTPException(status_code=400, detail="မောင်းအတွက် MIX ဇယားက ပွဲများသာ ရွေးပါ။")
-                leg["odds"] = 2.0
                 if not leg.get("hdp_text"):
                     leg["hdp_text"] = r["hdp_text"] or "-"
                 if not leg.get("away_hdp_text"):
@@ -1506,7 +1512,6 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
             board_date = normalize_api_date(board["board_date"]) if board else now_mmt.strftime("%Y-%m-%d")
             if is_past_board_closing(board_date, now_mmt):
                 raise HTTPException(status_code=400, detail="ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ")
-            leg["odds"] = DEFAULT_BD_ODDS
             if not leg.get("hdp_text"):
                 leg["hdp_text"] = row["hdp_text"] or "-"
             if not leg.get("away_hdp_text"):
@@ -1515,7 +1520,8 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
                 leg["ou_text"] = row["ou_text"] or "-"
             if (board and int(board["is_locked"]) == 1) or (row and int(row["slot_locked"]) == 1):
                 raise HTTPException(status_code=423, detail="ကြေး update ဖြစ်နေ၍ ခဏတာ တင်မရသေးပါ။")
-            payout = yz_calc_bd_payout(stake, DEFAULT_BD_ODDS, "WIN", 0.0)
+            odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
+            payout = yz_calc_bd_payout(stake, odds, "WIN", 0.0)
             cashback_amt = 0.0
             gross_amt, tax_amt, net_amt = payout["gross"], payout["tax"], payout["net"]
             slip_type = "BD"
@@ -1554,6 +1560,7 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         "slip_id": slip_id,
         "slip_type": slip_type,
     })
+    await broadcast_push(admin_title, admin_msg, target="admin", url="/admin")
     await broadcast_event("user_updated", {"user_id": user_id})
     return {
         "slip_id": slip_id,
@@ -1716,7 +1723,7 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
         for i, ln in enumerate(lines):
             p = parse_match_line(ln)
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, hdp_text, home, away, away_hdp_text, ou_text, home_odds, away_odds, over_odds, under_odds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2.0, 2.0, 2.0, 2.0) RETURNING id",
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, hdp_text, home, away, away_hdp_text, ou_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (bt, max_ord + i + 1, payload.time_text.strip(), md, p["hdp_text"], p["home"], p["away"], p["away_hdp_text"], p["ou_text"]),
             )
             added_rows.append(int(cur.fetchone()["id"]))
@@ -1790,7 +1797,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
             notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်းထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"board": bt, "board_date": board_date})
     if notif_payload:
-        await broadcast_push(notif_payload["title"], notif_payload["message"])
+        await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
     return {"ok": True, "board_date": board_date}
 
 
@@ -1806,7 +1813,7 @@ async def api_bd_slot_lock(payload: SlotLockRequest, _: None = Depends(require_a
             notif_payload = {"title": "BD ကြေးထွက်ရှိပြီ", "message": f"{slot} BD ထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"slot": slot, "locked": payload.locked})
     if notif_payload:
-        await broadcast_push(notif_payload["title"], notif_payload["message"])
+        await broadcast_push(notif_payload["title"], notif_payload["message"], target="user", url="/")
     return {"ok": True, "slot_time": slot, "locked": payload.locked}
 
 
@@ -1855,15 +1862,6 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                     (json.dumps(legs, ensure_ascii=False), payout["subtotal"], payout["tax"], net, praise, now_str(), slip_id),
                 )
                 result = {"ok": True, "status": "WIN", "net_payout": net, "praise": praise}
-            elif new_status == "DRAW":
-                if credited == 0:
-                    conn.execute("UPDATE users SET balance = balance + ? WHERE id = ?", (stake, user_id))
-                    record_ledger(conn, user_id, "MIX_DRAW_REFUND", stake, f"Slip #{slip_id} MIX draw refund")
-                conn.execute(
-                    "UPDATE slips SET status='DRAW', legs_json=?, gross_payout=?, tax_amount=0, net_payout=?, settled_credited=1, settled_at=? WHERE id=?",
-                    (json.dumps(legs, ensure_ascii=False), stake, stake, now_str(), slip_id),
-                )
-                result = {"ok": True, "status": "DRAW", "net_payout": stake}
             else:
                 conn.execute(
                     "UPDATE slips SET status=?, legs_json=?, settled_credited=0, settled_at=? WHERE id=?",
@@ -1872,6 +1870,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                 result = {"ok": True, "status": new_status}
         else:
             leg = legs[0]
+            odds = float(leg.get("odds") or DEFAULT_BD_ODDS)
             pct_val = float(leg.get("pct") or 0.0)
             leg_outcome = (leg.get("outcome") or "").upper()
             if new_status == "WIN":
@@ -1892,7 +1891,7 @@ async def api_settle_slip(slip_id: int, payload: SettleSlipRequest, _: None = De
                 )
                 result = {"ok": True, "status": "PENDING"}
             else:
-                payout = yz_calc_bd_payout(stake, DEFAULT_BD_ODDS, outcome_for_calc, pct_val)
+                payout = yz_calc_bd_payout(stake, odds, outcome_for_calc, pct_val)
                 final_status, net = payout["outcome"], payout["net"]
                 if final_status in ("WIN", "WIN_PCT"):
                     if credited == 0:
@@ -2151,13 +2150,13 @@ async def api_admin_notify(payload: NotifyRequest, _: None = Depends(require_adm
         raise HTTPException(status_code=400, detail="Message is required")
     with get_conn() as conn:
         add_notification(conn, "ADMIN", title, message, is_admin=0)
-    await broadcast_push(title, message)
+    await broadcast_push(title, message, target="user", url="/")
     return {"ok": True}
 
 
 @app.post("/api/admin/test-push")
 async def api_test_push(_: None = Depends(require_admin)):
-    await broadcast_push("စမ်းသပ် Notification", "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။")
+    await broadcast_push("စမ်းသပ် Notification", "ဒါက စမ်းသပ် Notification ဖြစ်ပါတယ်။", target="all", url="/")
     return {"ok": True}
 
 
@@ -2169,17 +2168,22 @@ def api_push_vapid_public():
 
 
 @app.post("/api/push/subscribe")
-async def api_push_subscribe(payload: PushSubscriptionRequest):
+async def api_push_subscribe(payload: PushSubscriptionRequest, request: Request):
     keys = payload.keys or {}
     p256dh, auth = keys.get("p256dh") or "", keys.get("auth") or ""
     if not payload.endpoint or not p256dh or not auth:
         raise HTTPException(status_code=400, detail="Invalid subscription")
+    current_user = get_current_user(request)
+    uid = int(current_user["id"]) if current_user else None
+    req_role = (payload.role or "user").lower()
+    role = "admin" if (req_role == "admin" and _is_admin_request(request)) else "user"
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, created_at=EXCLUDED.created_at",
-            (payload.endpoint, p256dh, auth, now_str()),
+            "INSERT INTO push_subscriptions (endpoint, p256dh, auth, role, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, role=EXCLUDED.role, user_id=COALESCE(EXCLUDED.user_id, push_subscriptions.user_id), created_at=EXCLUDED.created_at",
+            (payload.endpoint, p256dh, auth, role, uid, now_str()),
         )
-    return {"ok": True}
+    return {"ok": True, "role": role}
 
 
 @app.post("/api/push/unsubscribe")
@@ -2351,7 +2355,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             kickoff_iso = str(fx.get("kickoff_iso") or "").strip()
             max_ord += 1
             cur = conn.execute(
-                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, kickoff_iso, hdp_text, home, away, away_hdp_text, ou_text, home_odds, away_odds, over_odds, under_odds, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2.0, 2.0, 2.0, 2.0, ?) RETURNING id",
+                "INSERT INTO board_rows (board_type, sort_order, time_text, match_date, kickoff_iso, hdp_text, home, away, away_hdp_text, ou_text, external_fixture_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (bt, max_ord, kickoff, match_date, kickoff_iso, "-", home_local, away_local, "-", "-", ext_id),
             )
             added_rows.append({
