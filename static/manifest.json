@@ -1,6 +1,8 @@
 {
+  "id": "/",
   "name": "ရွှေအိုး · 555 Mix & BD Board",
   "short_name": "ရွှေအိုး",
+  "lang": "my",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
