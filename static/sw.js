@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shweaoe-v3';
+const CACHE_NAME = 'shweaoe-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -6,9 +6,11 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) =>
+        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      )
+      .then(() => self.clients.claim())
   );
 });
 
@@ -20,25 +22,37 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  let data = {};
-  try {
-    data = event.data ? event.data.json() : {};
-  } catch {
-    data = { title: 'ရွှေအိုး', message: event.data ? event.data.text() : '' };
-  }
-
-  const title = data.title || 'ရွှေအိုး';
-  const targetUrl = data.url || '/';
-  const options = {
-    body: data.message || '',
-    icon: '/static/icon-192.png',
-    badge: '/static/icon-192.png',
-    tag: data.tag || 'shweaoe-noti',
-    renotify: true,
-    data: { url: targetUrl },
+  let payload = {
+    title: 'ရွှေအိုး',
+    message: 'Notification အသစ် ရောက်ရှိပါပြီ။',
+    url: '/',
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        title: parsed.title || payload.title,
+        message: parsed.message || parsed.body || payload.message,
+        url: parsed.url || payload.url,
+      };
+    } catch (_) {
+      const txt = event.data.text();
+      if (txt) payload.message = txt;
+    }
+  }
+
+  const options = {
+    body: payload.message,
+    icon: '/static/icon-192.png',
+    badge: '/static/icon-192.png',
+    data: { url: payload.url },
+    vibrate: [150, 75, 150],
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, options)
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
