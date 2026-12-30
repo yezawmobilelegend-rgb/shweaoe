@@ -1,8 +1,9 @@
 fastapi
-uvicorn[standard]
-httpx
+uvicorn
+jinja2
+python-multipart
 psycopg2-binary
+httpx
 pywebpush
-py-vapid
 cryptography
 Pillow
