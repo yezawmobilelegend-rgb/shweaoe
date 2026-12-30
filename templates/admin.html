@@ -318,6 +318,7 @@ main { padding:12px; padding-bottom:60px; }
       <div id="boardMeta"></div>
       <div class="board-date-tabs" id="boardDateTabs"></div>
       <div class="board-controls">
+        <button id="removeAllMatchesBtn" class="danger sm">🗑 Remove All Matches</button>
         <button id="syncScoresBtn" class="primary sm">🔄 Sync Scores</button>
         <button id="autoSettleBtn" class="ghost sm">Auto Settle All</button>
         <button id="publishBtn" class="primary sm">📢 Publish</button>
@@ -886,6 +887,21 @@ async function deleteRow(rowId) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+async function removeAllMatches() {
+  const bt = currentBoard;
+  const count = (boardData[bt]?.rows || []).length;
+  if (!confirm(`${bt} ဇယားထဲက ပွဲစဉ်အားလုံး (${count} ပွဲ) ကို ဖျက်မှာ သေချာပါသလား? (Goal Score Tab မှတ်တမ်း မပျက်ပါ)`)) return;
+  const btn = $('removeAllMatchesBtn');
+  btn.disabled = true;
+  try {
+    const res = await api(`/api/admin/boards/${bt}/rows`, { method: 'DELETE' });
+    selectedBoardDateFilter = 'ALL';
+    toast(`${bt} ပွဲစဉ် ${res.deleted ?? count} ပွဲ ဖျက်ပြီးပါပြီ`, 'success');
+    await loadBoard(bt);
+  } catch (e) { toast(e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+
 async function bulkAppend() {
   const txt = $('bulkText').value.trim();
   if (!txt) { toast('Bulk text ထည့်ပါ', 'error'); return; }
@@ -1362,6 +1378,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   $('saveRowBtn').onclick = saveRowEdit;
   $('cancelRowBtn').onclick = () => $('rowModal').classList.add('hidden');
+  $('removeAllMatchesBtn').onclick = removeAllMatches;
   $('bulkBtn').onclick = bulkAppend;
   $('publishBtn').onclick = publishBoard;
   $('syncScoresBtn').onclick = syncScores;
