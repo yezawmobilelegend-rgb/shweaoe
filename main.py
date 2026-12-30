@@ -67,7 +67,6 @@ MIN_MIX_LEGS = 3
 MAX_MIX_LEGS = 7
 MIX_CASHBACK_RATE = 0.05
 AUTO_DELETE_DAYS = 7
-NOTIF_AUTO_DELETE_HOURS = 24
 MAX_BALANCE_LIMIT = 10_000_000
 CLOSE_HOUR = 23
 CLOSE_MINUTE = 0
@@ -432,50 +431,28 @@ def add_notification(
     )
 
 
-def _match_key(r: dict) -> str:
-    rid = r.get("id")
-    if rid is not None and str(rid).strip():
-        return f"id:{rid}"
-    return f"{str(r.get('match_date') or '').strip()}|{str(r.get('home') or '').strip().lower()}|{str(r.get('away') or '').strip().lower()}"
-
-
-def update_goal_score_log(conn, board_type: str = "MIX", preserve_missing_rows: bool = True):
+def update_goal_score_log(conn, board_type: str = "MIX"):
     board = conn.execute("SELECT board_date FROM boards WHERE board_type = ?", (board_type,)).fetchone()
-    board_date = normalize_api_date(board["board_date"] if board else "") or datetime.now(MMT_TZ).strftime("%Y-%m-%d")
+    board_date = board["board_date"] if board else datetime.now(MMT_TZ).strftime("%Y-%m-%d")
     rows = [dict(r) for r in conn.execute(
         "SELECT id, time_text, match_date, home, away, hdp_text, away_hdp_text, ou_text, home_score, away_score, is_finished "
         "FROM board_rows WHERE board_type = ? ORDER BY match_date ASC, sort_order ASC, id ASC",
         (board_type,)
     ).fetchall()]
+    if not rows:
+        return
     for r in rows:
         md = str(r.get("match_date") or "").strip()
-        r["date_badge"] = f"{md[8:10]}/{md[5:7]}" if len(md) == 10 else ""
-
+        if md and len(md) == 10:
+            r["date_badge"] = f"{md[8:10]}/{md[5:7]}"
+        else:
+            r["date_badge"] = ""
+    is_completed = 1 if all(int(r.get("is_finished") or 0) == 1 for r in rows) else 0
+    snapshot_json = json.dumps(rows, ensure_ascii=False)
     existing = conn.execute(
-        "SELECT id, snapshot_json FROM goal_score_logs WHERE board_type = ? AND board_date = ?",
+        "SELECT id FROM goal_score_logs WHERE board_type = ? AND board_date = ?",
         (board_type, board_date)
     ).fetchone()
-
-    merged_rows = rows
-    if preserve_missing_rows and existing:
-        try:
-            old_rows = json.loads(existing["snapshot_json"] or "[]")
-        except Exception:
-            old_rows = []
-        if isinstance(old_rows, list) and old_rows:
-            merged_map = {}
-            for old_r in old_rows:
-                if isinstance(old_r, dict):
-                    merged_map[_match_key(old_r)] = dict(old_r)
-            for new_r in rows:
-                merged_map[_match_key(new_r)] = dict(new_r)
-            merged_rows = list(merged_map.values())
-
-    if not merged_rows:
-        return
-
-    is_completed = 1 if all(int(r.get("is_finished") or 0) == 1 for r in merged_rows) else 0
-    snapshot_json = json.dumps(merged_rows, ensure_ascii=False)
     if existing:
         conn.execute(
             "UPDATE goal_score_logs SET snapshot_json = ?, is_completed = ?, updated_at = ? WHERE id = ?",
@@ -490,13 +467,13 @@ def update_goal_score_log(conn, board_type: str = "MIX", preserve_missing_rows: 
 
 
 def cleanup_old_records(conn) -> dict:
-    now_dt = datetime.now(MMT_TZ)
-    cutoff_7d = (now_dt - timedelta(days=AUTO_DELETE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
-    cutoff_notif_24h = (now_dt - timedelta(hours=NOTIF_AUTO_DELETE_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    now_mmt = datetime.now(MMT_TZ)
+    cutoff_7d = (now_mmt - timedelta(days=AUTO_DELETE_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    cutoff_24h = (now_mmt - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
     c1 = conn.execute("DELETE FROM slips WHERE created_at < ?", (cutoff_7d,))
     c2 = conn.execute("DELETE FROM ledger WHERE created_at < ?", (cutoff_7d,))
-    c3 = conn.execute("DELETE FROM notifications WHERE created_at < ?", (cutoff_notif_24h,))
-    c4 = conn.execute("DELETE FROM goal_score_logs WHERE COALESCE(NULLIF(updated_at, ''), created_at) < ?", (cutoff_7d,))
+    c3 = conn.execute("DELETE FROM notifications WHERE created_at < ?", (cutoff_24h,))
+    c4 = conn.execute("DELETE FROM goal_score_logs WHERE created_at < ?", (cutoff_7d,))
     conn.execute("DELETE FROM user_sessions WHERE expires_at <= ?", (now_str(),))
     conn.execute("DELETE FROM admin_sessions WHERE expires_at <= ?", (now_str(),))
     return {
@@ -505,7 +482,7 @@ def cleanup_old_records(conn) -> dict:
         "notifs_deleted": c3.rowcount,
         "goal_logs_deleted": c4.rowcount,
         "cutoff_7d": cutoff_7d,
-        "cutoff_notif_24h": cutoff_notif_24h,
+        "cutoff_24h": cutoff_24h,
     }
 
 
@@ -736,11 +713,13 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
     }
     if not WEBPUSH_AVAILABLE:
         err = "pywebpush not installed"
+        print(f"[PUSH ERR] {err}", flush=True)
         result["errors"].append(err)
         result["failed"] = len(subs)
         return result
     if not private_key:
         err = "VAPID private key missing"
+        print(f"[PUSH ERR] {err}", flush=True)
         result["errors"].append(err)
         result["failed"] = len(subs)
         return result
@@ -753,6 +732,7 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
         vapid_obj = Vapid.from_pem(pem_text.encode("utf-8"))
     except Exception as e:
         err = f"Vapid.from_pem failed: {type(e).__name__}: {e}"
+        print(f"[PUSH ERR] {err}", flush=True)
         result["errors"].append(err)
         result["failed"] = len(subs)
         return result
@@ -761,7 +741,7 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
         ep = sub.get("endpoint") or ""
         ep_short = ep[:45]
         try:
-            webpush(
+            resp = webpush(
                 subscription_info={
                     "endpoint": ep,
                     "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
@@ -771,18 +751,35 @@ def _do_webpush_send(subs: list, title: str, message: str, private_key: str, url
                 vapid_claims=vapid_claims,
                 timeout=10,
             )
+            status_code = getattr(resp, "status_code", 201)
             result["sent"] += 1
+            print(f"[PUSH OK] status={status_code} role={sub.get('role')} ep={ep_short}...", flush=True)
         except WebPushException as e:
             resp = getattr(e, "response", None)
             code = getattr(resp, "status_code", None) if resp is not None else None
+            body = ""
+            if resp is not None:
+                try:
+                    body = (resp.text or "")[:200]
+                except Exception:
+                    body = ""
+            err_msg = f"WebPushException status={code} ep={ep_short}... msg={e} body={body}"
             result["failed"] += 1
-            result["errors"].append(f"WebPushException status={code} ep={ep_short}... msg={e}")
+            result["errors"].append(err_msg)
+            print(f"[PUSH FAIL] {err_msg}", flush=True)
             if code in (404, 410):
                 result["dead"].append(ep)
         except Exception as e:
+            err_msg = f"{type(e).__name__} ep={ep_short}...: {e}"
             result["failed"] += 1
-            result["errors"].append(f"{type(e).__name__} ep={ep_short}...: {e}")
+            result["errors"].append(err_msg)
+            print(f"[PUSH ERR] {err_msg}", flush=True)
 
+    print(
+        f"[PUSH SUMMARY] total={result['total']} sent={result['sent']} "
+        f"failed={result['failed']} dead={len(result['dead'])}",
+        flush=True,
+    )
     return result
 
 
@@ -799,7 +796,7 @@ async def broadcast_push(title: str, message: str, target: str = "all", url: Opt
         "errors": [],
     }
     if not WEBPUSH_AVAILABLE:
-        summary["errors"].append("WEBPUSH_AVAILABLE is False")
+        summary["errors"].append("WEBPUSH_AVAILABLE is False (pip install pywebpush cryptography)")
         return summary
     try:
         with get_conn() as conn:
@@ -811,6 +808,7 @@ async def broadcast_push(title: str, message: str, target: str = "all", url: Opt
                 subs = [dict(r) for r in conn.execute("SELECT endpoint, p256dh, auth, role FROM push_subscriptions").fetchall()]
             summary["total"] = len(subs)
             if not subs:
+                print(f"[PUSH SUMMARY] target={target_role} total=0 (no subscriptions)", flush=True)
                 return summary
             priv, _ = get_or_create_vapid_keys(conn)
         if not priv:
@@ -832,7 +830,9 @@ async def broadcast_push(title: str, message: str, target: str = "all", url: Opt
         })
         return summary
     except Exception as e:
-        summary["errors"].append(f"broadcast_push exception: {type(e).__name__}: {e}")
+        err = f"broadcast_push exception: {type(e).__name__}: {e}"
+        print(f"[PUSH ERR] {err}", flush=True)
+        summary["errors"].append(err)
         return summary
 
 
@@ -1057,7 +1057,7 @@ async def background_init_and_cleanup():
                     await broadcast_event("board_updated", {"cleanup": res})
         except Exception as e:
             print("Cleanup loop error:", repr(e), flush=True)
-        await asyncio.sleep(900)
+        await asyncio.sleep(3600)
 
 
 @app.on_event("startup")
@@ -1299,7 +1299,6 @@ def api_admin_push_stats(_: None = Depends(require_admin)):
 @app.get("/api/admin/notifications")
 def api_admin_notifications(_: None = Depends(require_admin), limit: int = 30):
     with get_conn() as conn:
-        cleanup_old_records(conn)
         rows = conn.execute(
             "SELECT * FROM notifications WHERE is_admin = 1 ORDER BY id DESC LIMIT ?",
             (limit,),
@@ -1432,7 +1431,10 @@ def api_get_board(board_type: str, slot_time: Optional[str] = None, match_date: 
         md = str(rd.get("match_date") or "").strip() or bdate
         rd["match_date"] = md
         rd["is_cross_date"] = 1 if md != bdate else 0
-        rd["date_badge"] = f"{md[8:10]}/{md[5:7]}" if len(md) == 10 else ""
+        if len(md) == 10:
+            rd["date_badge"] = f"{md[8:10]}/{md[5:7]}"
+        else:
+            rd["date_badge"] = ""
         row_dicts.append(rd)
 
     date_tabs = [bdate]
@@ -1645,7 +1647,10 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
         slip_id = int(cur.fetchone()["id"])
         record_ledger(conn, user_id, "SLIP_CREATED", 0.0, f"Slip #{slip_id} ({slip_type}) placed")
 
-        admin_title = "မောင်းရောက်နေတယ်" if slip_type == "MIX" else "BD ရောက်နေတယ်"
+        if slip_type == "MIX":
+            admin_title = "မောင်းရောက်နေတယ်"
+        else:
+            admin_title = "BD ရောက်နေတယ်"
         admin_msg = f"Slip #{slip_id} · {username_str} · {stake:,.0f} Ks"
         add_notification(conn, "ADMIN_SLIP", admin_title, admin_msg, user_id=None, is_admin=1)
 
@@ -1792,8 +1797,8 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
         for rid in matched_row_ids:
             settled_total += yz_settle_row_slips(conn, rid)
 
-        update_goal_score_log(conn, "MIX", preserve_missing_rows=True)
-        update_goal_score_log(conn, "BD", preserve_missing_rows=True)
+        update_goal_score_log(conn, "MIX")
+        update_goal_score_log(conn, "BD")
 
         if updated > 0:
             add_notification(conn, "SCORE_SYNC", "Score Update", f"API မှ ပွဲစဉ် {updated} row ၏ Goal Score များ ဖြည့်သွင်းပြီးပါပြီ။", is_admin=0)
@@ -1816,8 +1821,8 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
 async def api_auto_settle(_: None = Depends(require_admin)):
     with get_conn() as conn:
         total = yz_settle_all(conn)
-        update_goal_score_log(conn, "MIX", preserve_missing_rows=True)
-        update_goal_score_log(conn, "BD", preserve_missing_rows=True)
+        update_goal_score_log(conn, "MIX")
+        update_goal_score_log(conn, "BD")
     await broadcast_event("slip_settled", {"auto_count": total})
     await broadcast_event("user_updated", {"auto_settle": total})
     return {"ok": True, "settled": total}
@@ -1829,18 +1834,6 @@ async def api_cleanup_now(_: None = Depends(require_admin)):
         res = cleanup_old_records(conn)
     await broadcast_event("board_updated", {"cleanup": res})
     return {"ok": True, "cleanup": res}
-
-
-@app.post("/api/admin/boards/{board_type}/clear")
-async def api_clear_board_keep_goal_score(board_type: str, _: None = Depends(require_admin)):
-    bt = board_type.upper()
-    if bt not in ("MIX", "BD"):
-        raise HTTPException(status_code=400, detail="board_type must be MIX or BD")
-    with get_conn() as conn:
-        update_goal_score_log(conn, bt, preserve_missing_rows=True)
-        cur = conn.execute("DELETE FROM board_rows WHERE board_type = ?", (bt,))
-    await broadcast_event("board_updated", {"board": bt, "cleared": cur.rowcount})
-    return {"ok": True, "board_type": bt, "deleted_rows": cur.rowcount, "goal_score_preserved": True}
 
 
 @app.post("/api/admin/boards/{board_type}/bulk")
@@ -1863,7 +1856,7 @@ async def api_bulk_append(board_type: str, payload: BulkAppendRequest, _: None =
             )
             added_rows.append(int(cur.fetchone()["id"]))
         if bt in ("MIX", "BD"):
-            update_goal_score_log(conn, bt, preserve_missing_rows=True)
+            update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "added": added_rows})
     return {"added": len(lines), "row_ids": added_rows}
 
@@ -1889,7 +1882,7 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
             settled = yz_settle_row_slips(conn, row_id)
         bt = (updated["board_type"] or "").upper()
         if bt in ("MIX", "BD"):
-            update_goal_score_log(conn, bt, preserve_missing_rows=True)
+            update_goal_score_log(conn, bt)
         result = dict(updated)
     await broadcast_event("board_updated", {"row_id": row_id, "settled": settled})
     if settled:
@@ -1901,15 +1894,21 @@ async def api_update_row(row_id: int, payload: UpdateRowRequest, _: None = Depen
 @app.delete("/api/admin/boards/rows/{row_id}")
 async def api_delete_row(row_id: int, _: None = Depends(require_admin)):
     with get_conn() as conn:
-        row = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
-        if row:
-            bt = (row["board_type"] or "").upper()
-            if bt in ("MIX", "BD"):
-                # Delete board row without wiping goal_score_logs snapshot
-                update_goal_score_log(conn, bt, preserve_missing_rows=True)
-            conn.execute("DELETE FROM board_rows WHERE id = ?", (row_id,))
+        conn.execute("DELETE FROM board_rows WHERE id = ?", (row_id,))
     await broadcast_event("board_updated", {"deleted": row_id})
     return {"ok": True}
+
+
+@app.delete("/api/admin/boards/{board_type}/rows")
+async def api_clear_board_rows(board_type: str, _: None = Depends(require_admin)):
+    bt = board_type.upper()
+    if bt not in ("MIX", "BD"):
+        raise HTTPException(status_code=400, detail="board_type must be MIX or BD")
+    with get_conn() as conn:
+        cur = conn.execute("DELETE FROM board_rows WHERE board_type = ?", (bt,))
+        deleted = cur.rowcount
+    await broadcast_event("board_updated", {"board": bt, "cleared": deleted})
+    return {"ok": True, "board_type": bt, "deleted": deleted}
 
 
 @app.post("/api/admin/boards/{board_type}/publish")
@@ -1931,7 +1930,7 @@ async def api_publish_board(board_type: str, payload: PublishBoardRequest, _: No
         elif bt == "MIX":
             label = format_myanmar_date_label(board_date)
             add_notification(conn, "MIX_RELEASE", "မောင်းဇယား ထွက်ရှိပြီ", f"{label} မောင်း ထွက်ရှိပါပြီ", is_admin=0)
-            update_goal_score_log(conn, "MIX", preserve_missing_rows=True)
+            update_goal_score_log(conn, "MIX")
             notif_payload = {"title": "မောင်းဇယား ထွက်ရှိပြီ", "message": f"{label} မောင်းထွက်ရှိပါပြီ"}
     await broadcast_event("board_updated", {"board": bt, "board_date": board_date})
     push_res = None
@@ -2144,7 +2143,6 @@ def api_admin_summary(_: None = Depends(require_admin)):
         "daily": sorted(daily_map.values(), key=lambda x: x["date"], reverse=True),
         "weekly": sorted(weekly_map.values(), key=lambda x: x["start_date"], reverse=True),
         "auto_delete_days": AUTO_DELETE_DAYS,
-        "notif_auto_delete_hours": NOTIF_AUTO_DELETE_HOURS,
         "generated_at": now_str(),
     }
 
@@ -2515,7 +2513,7 @@ async def api_import_selected(payload: ImportSelectedRequest, _: None = Depends(
             existing_ids.add(ext_id)
         conn.execute("UPDATE boards SET board_date = ? WHERE board_type = ?", (import_date, bt))
         if bt in ("MIX", "BD"):
-            update_goal_score_log(conn, bt, preserve_missing_rows=True)
+            update_goal_score_log(conn, bt)
     await broadcast_event("board_updated", {"board": bt, "imported": len(added_rows), "board_date": import_date})
     return {"ok": True, "board_type": bt, "board_date": import_date, "added": len(added_rows), "skipped": skipped, "rows": added_rows}
 
