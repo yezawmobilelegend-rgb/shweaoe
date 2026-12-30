@@ -2,9 +2,11 @@
 <html lang="my">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>ရွှေအိုး · 555 Mix & BD Board</title>
 <meta name="theme-color" content="#10b981">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <style>
@@ -28,146 +30,269 @@ button.primary:hover { background:var(--green-dark); }
 button.primary:disabled { background:#374151; color:#9ca3af; cursor:not-allowed; }
 button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
 button.sm { padding:5px 10px; font-size:12px; }
-input {
+input, select {
   background:var(--card2); color:var(--text); border:1px solid var(--border);
-  padding:9px 12px; border-radius:8px; font-family:inherit; font-size:13px; width:100%;
+  padding:8px 10px; border-radius:8px; font-family:inherit; font-size:14px;
 }
 
-#userLoginScreen {
-  display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;
+#loginOverlay {
+  position:fixed; inset:0; background:var(--bg); z-index:2000;
+  display:flex; align-items:center; justify-content:center; padding:20px;
 }
-.login-box {
-  background:var(--card); padding:28px 22px; border-radius:14px;
-  border:1px solid var(--border); width:100%; max-width:380px;
-  display:flex; flex-direction:column; gap:12px;
+.login-card {
+  background:var(--card); border:1px solid var(--border); border-radius:16px;
+  padding:28px 22px; width:100%; max-width:360px;
+  display:flex; flex-direction:column; gap:12px; text-align:center;
+  box-shadow:0 12px 40px rgba(0,0,0,.6);
 }
-.login-box h2 { color:var(--green); text-align:center; }
-.login-box .err { color:var(--red); font-size:12px; text-align:center; }
+.login-card img { width:72px; height:72px; border-radius:16px; object-fit:cover; margin:0 auto; border:2px solid var(--green); }
+.login-card h2 { color:var(--gold); font-size:18px; }
+.login-card .err { color:var(--red); font-size:12px; min-height:16px; }
 
 header {
   display:flex; justify-content:space-between; align-items:center;
-  padding:10px 14px; background:var(--card); border-bottom:1px solid var(--border);
-  position:sticky; top:0; z-index:100; gap:8px;
+  padding:10px 14px; background:linear-gradient(135deg,#064e3b,#065f46);
+  border-bottom:1px solid var(--green); position:sticky; top:0; z-index:100;
 }
-.brand { display:flex; align-items:center; gap:8px; font-weight:700; color:var(--gold); }
-.brand img { width:28px; height:28px; border-radius:50%; object-fit:cover; }
-.hdr-right { display:flex; align-items:center; gap:8px; font-size:12px; }
-.bal-pill {
-  background:rgba(16,185,129,.15); color:#6ee7b7; border:1px solid rgba(16,185,129,.4);
-  padding:4px 10px; border-radius:999px; font-weight:700;
+.brand-wrap { display:flex; align-items:center; gap:10px; }
+.brand-logo { width:36px; height:36px; border-radius:8px; object-fit:cover; border:1px solid var(--gold); }
+.brand { font-size:16px; font-weight:700; color:#fff; line-height:1.15; }
+.brand small { display:block; font-size:11px; color:#a7f3d0; font-weight:400; }
+.user-bar { display:flex; align-items:center; gap:8px; }
+.user-chip {
+  background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.2);
+  border-radius:8px; padding:4px 10px; text-align:right; line-height:1.2;
 }
+.user-chip .u-name { font-size:11px; color:#a7f3d0; }
+.user-chip .u-bal { font-size:13px; font-weight:700; color:#fde68a; }
 
 .tabs {
   display:flex; background:var(--card); border-bottom:1px solid var(--border);
-  position:sticky; top:50px; z-index:90; overflow-x:auto;
+  position:sticky; top:57px; z-index:90; overflow-x:auto;
 }
 .tab {
-  flex:1 0 auto; padding:11px 12px; background:transparent; color:var(--muted);
-  border-radius:0; border-bottom:2px solid transparent; font-weight:600; white-space:nowrap;
+  flex:1; min-width:74px; padding:11px 6px; background:transparent; color:var(--muted);
+  border-radius:0; border-bottom:2px solid transparent; font-weight:500;
+  white-space:nowrap; font-size:13px;
 }
 .tab.active { color:var(--green); border-bottom-color:var(--green); }
 
-main { padding:12px; padding-bottom:110px; }
+main { padding:12px; padding-bottom:150px; }
 .panel { display:none; }
 .panel.active { display:block; }
 
-.card {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
+.rules-box {
+  background:var(--card); border-left:3px solid var(--gold);
+  padding:10px 12px; border-radius:8px; font-size:12px;
+  white-space:pre-line; margin-bottom:12px; color:var(--text);
 }
-.meta-bar {
-  background:var(--card); border-left:3px solid var(--green);
-  border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:12px;
+.board-date-banner {
+  background:rgba(16,185,129,.12); border:1px solid rgba(16,185,129,.45);
+  color:#a7f3d0; font-weight:700; font-size:13px;
+  padding:8px 12px; border-radius:8px; margin-bottom:10px;
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;
 }
-.rules { color:var(--muted); white-space:pre-line; margin-top:4px; }
+.empty { text-align:center; padding:36px 20px; color:var(--muted); font-size:14px; }
 
-.match-row {
+.match-card {
   background:var(--card); border:1px solid var(--border);
   border-radius:10px; padding:10px 12px; margin-bottom:8px;
 }
-.match-top { display:flex; justify-content:space-between; gap:8px; font-weight:700; margin-bottom:6px; }
-.match-time { color:var(--gold); font-size:12px; }
-.picks { display:flex; flex-wrap:wrap; gap:6px; }
+.match-top {
+  display:flex; justify-content:space-between; align-items:center;
+  margin-bottom:6px; font-size:12px; color:var(--muted);
+}
+.match-time-wrap { display:flex; align-items:center; gap:6px; }
+.match-time { color:var(--gold); font-weight:700; }
+.date-badge {
+  display:inline-block; font-size:11px; font-weight:700;
+  background:rgba(59,130,246,.2); color:#93c5fd;
+  border:1px solid rgba(59,130,246,.5); border-radius:5px;
+  padding:1px 6px;
+}
+.match-score { color:var(--green); font-weight:700; }
+.match-teams { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
 .pick-btn {
-  background:var(--card2); color:var(--text); border:1px solid var(--border);
-  padding:5px 9px; border-radius:7px; font-size:12px;
+  background:var(--card2); border:1px solid var(--border);
+  color:var(--text); padding:8px 10px; border-radius:8px;
+  text-align:left; font-size:13px; display:flex;
+  justify-content:space-between; align-items:center;
 }
-.pick-btn.active { background:var(--green); color:#fff; border-color:var(--green); font-weight:700; }
+.pick-btn.selected { background:var(--green); border-color:var(--green); color:#fff; font-weight:600; }
+.pick-btn .line { font-size:11px; opacity:.85; }
+.ou-row { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; }
 
-.slip-bar {
-  position:fixed; left:0; right:0; bottom:0; background:var(--card);
-  border-top:1px solid var(--green); padding:10px 14px; z-index:120;
-  display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+.slip-card {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+  border-left:3px solid var(--gold);
 }
-.slip-bar input { width:130px; flex:0 0 auto; }
-.empty { text-align:center; color:var(--muted); padding:28px 14px; }
-.hidden { display:none !important; }
+.slip-card.win, .slip-card.win_pct { border-left-color:var(--green); }
+.slip-card.lose { border-left-color:var(--red); }
+.slip-head { display:flex; justify-content:space-between; font-weight:700; margin-bottom:6px; }
+.badge { padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; }
+.badge.pending { background:#374151; color:#fbbf24; }
+.badge.win, .badge.win_pct { background:#065f46; color:#34d399; }
+.badge.lose { background:#7f1d1d; color:#fca5a5; }
+.badge.draw { background:#1e3a8a; color:#93c5fd; }
+.badge.lose_pct { background:#78350f; color:#fcd34d; }
+.slip-meta { font-size:12px; color:var(--muted); margin-bottom:6px; display:flex; gap:10px; flex-wrap:wrap; }
+.leg-row {
+  display:flex; justify-content:space-between; font-size:12px;
+  background:var(--card2); padding:5px 8px; border-radius:6px; margin-bottom:4px;
+}
+.praise {
+  margin-top:8px; padding:8px 10px; border-radius:8px;
+  background:rgba(16,185,129,.15); border:1px solid var(--green);
+  color:#6ee7b7; font-size:12px; font-weight:600;
+}
+
+.stmt-card, .goal-card {
+  background:var(--card); border:1px solid var(--border);
+  border-radius:10px; padding:12px; margin-bottom:10px;
+}
+.stmt-head, .goal-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); margin-bottom:8px; }
+.ledger-item, .goal-row {
+  display:flex; justify-content:space-between; font-size:12px;
+  padding:6px 8px; background:var(--card2); border-radius:6px; margin-bottom:4px;
+}
+
+.notif-toggle-card {
+  background:var(--card); border:1px solid var(--border); border-radius:12px;
+  padding:14px; margin-bottom:12px;
+  display:flex; justify-content:space-between; align-items:center; gap:12px;
+}
+.notif-toggle-title { font-weight:700; color:var(--gold); font-size:14px; }
+.notif-toggle-sub { font-size:12px; color:var(--muted); margin-top:2px; }
+.switch { position:relative; display:inline-block; width:54px; height:30px; flex-shrink:0; }
+.switch input { opacity:0; width:0; height:0; }
+.slider {
+  position:absolute; cursor:pointer; inset:0; background:#374151;
+  transition:.2s; border-radius:30px;
+}
+.slider:before {
+  position:absolute; content:""; height:22px; width:22px; left:4px; bottom:4px;
+  background:#fff; transition:.2s; border-radius:50%;
+}
+input:checked + .slider { background:var(--green); }
+input:checked + .slider:before { transform:translateX(24px); }
+
+.notif-item {
+  background:var(--card); border:1px solid var(--border); border-left:3px solid var(--green);
+  border-radius:10px; padding:12px; margin-bottom:8px;
+}
+.notif-item-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); font-size:13px; margin-bottom:4px; }
+.notif-item-time { font-size:11px; color:var(--muted); }
+.notif-item-msg { font-size:13px; color:var(--text); }
+
+#slipDock {
+  position:fixed; bottom:0; left:0; right:0; z-index:150;
+  background:var(--card); border-top:2px solid var(--green);
+  padding:10px 14px; box-shadow:0 -8px 30px rgba(0,0,0,.6);
+}
+.dock-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:13px; }
+.dock-form { display:grid; grid-template-columns:1fr auto; gap:8px; }
+.dock-err { color:#fca5a5; font-size:12px; margin-top:6px; text-align:center; }
+
 .toast {
-  position:fixed; bottom:74px; left:50%; transform:translateX(-50%);
-  background:#1f2937; color:#fff; padding:10px 16px; border-radius:8px;
-  font-size:13px; z-index:2000; max-width:92%; text-align:center;
+  position:fixed; top:70px; left:50%; transform:translateX(-50%);
+  background:#1f2937; color:#fff; padding:10px 18px; border-radius:8px;
+  font-size:13px; z-index:3000; box-shadow:0 4px 20px rgba(0,0,0,.5);
+  max-width:92%; text-align:center;
 }
 .toast.success { background:var(--green); }
 .toast.error { background:var(--red); }
+.hidden { display:none !important; }
 </style>
 </head>
 <body>
 
-<div id="userLoginScreen">
-  <div class="login-box">
-    <h2>ရွှေအိုး · User Login</h2>
-    <input id="loginUsername" placeholder="Username" autocomplete="username">
+<div id="loginOverlay">
+  <div class="login-card">
+    <img src="/static/logo.jpg" alt="ရွှေအိုး">
+    <h2>ရွှေအိုး · 555 Mix &amp; BD</h2>
+    <input id="loginUsername" placeholder="Username (ဥပမာ user01)" autocomplete="username">
     <input id="loginPassword" type="password" placeholder="Password" autocomplete="current-password">
-    <button id="userLoginBtn" class="primary">ဝင်မည်</button>
-    <div id="userLoginErr" class="err"></div>
+    <button id="loginSubmitBtn" class="primary">ဝင်မည်</button>
+    <div id="loginErr" class="err"></div>
   </div>
 </div>
 
-<div id="userApp" class="hidden">
+<div id="appShell" class="hidden">
   <header>
-    <div class="brand">
-      <img src="/static/logo.jpg" alt="logo">
-      <span>ရွှေအိုး</span>
+    <div class="brand-wrap">
+      <img class="brand-logo" src="/static/logo.jpg" alt="logo">
+      <div class="brand">ရွှေအိုး <small>555 Mix &amp; BD Board</small></div>
     </div>
-    <div class="hdr-right">
-      <span id="hdrUser"></span>
-      <span id="hdrBal" class="bal-pill">0 Ks</span>
-      <button id="userLogoutBtn" class="ghost sm">ထွက်မည်</button>
+    <div class="user-bar">
+      <div class="user-chip">
+        <div class="u-name" id="hdrUsername">-</div>
+        <div class="u-bal" id="hdrBalance">0 Ks</div>
+      </div>
+      <button id="logoutBtn" class="ghost sm">ထွက်</button>
     </div>
   </header>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="mix">မောင်း (MIX)</button>
+    <button class="tab active" data-tab="mix">မောင်း</button>
     <button class="tab" data-tab="bd">BD</button>
-    <button class="tab" data-tab="goal">Goal Score</button>
-    <button class="tab" data-tab="stmt">Statements</button>
-    <button class="tab" data-tab="notif">Notifications</button>
+    <button class="tab" data-tab="slips">ကျွန်ုပ် Slip</button>
+    <button class="tab" data-tab="stmt">စာရင်း</button>
+    <button class="tab" data-tab="goals">Goal Score</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
   </nav>
 
   <main>
     <section id="tab-mix" class="panel active">
-      <div id="mixMeta" class="meta-bar"></div>
+      <div id="mixRules" class="rules-box"></div>
+      <div id="mixDateBanner" class="board-date-banner hidden"></div>
       <div id="mixRows"></div>
     </section>
+
     <section id="tab-bd" class="panel">
-      <div id="bdMeta" class="meta-bar"></div>
+      <div id="bdRules" class="rules-box"></div>
+      <div id="bdDateBanner" class="board-date-banner hidden"></div>
       <div id="bdRows"></div>
     </section>
-    <section id="tab-goal" class="panel">
+
+    <section id="tab-slips" class="panel">
+      <div id="mySlips"></div>
+    </section>
+
+    <section id="tab-stmt" class="panel">
+      <div id="stmtDates"></div>
+      <div id="ledgerDates"></div>
+    </section>
+
+    <section id="tab-goals" class="panel">
       <div id="goalHistory"></div>
     </section>
-    <section id="tab-stmt" class="panel">
-      <div id="stmtList"></div>
-    </section>
-    <section id="tab-notif" class="panel">
-      <div id="notifList"></div>
+
+    <section id="tab-notifications" class="panel">
+      <div class="notif-toggle-card">
+        <div>
+          <div class="notif-toggle-title">App Notification Allowance</div>
+          <div class="notif-toggle-sub" id="notifStatusText">စစ်ဆေးနေပါသည်...</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="notifAllowanceToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="userNotificationsList"></div>
     </section>
   </main>
 
-  <div class="slip-bar">
-    <span id="slipSummary" style="flex:1;font-size:12px;color:var(--gold)">0 leg selected</span>
-    <input id="stakeInput" type="number" placeholder="Stake (Ks)">
-    <button id="placeSlipBtn" class="primary">တင်မည်</button>
+  <div id="slipDock">
+    <div class="dock-top">
+      <span id="dockSummary">ရွေးထားသော ပွဲစဉ် 0/7</span>
+      <button id="clearPicksBtn" class="ghost sm">ရှင်းမည်</button>
+    </div>
+    <div class="dock-form">
+      <input id="stakeInput" type="number" placeholder="လောင်းကြေး (MMK)">
+      <button id="submitSlipBtn" class="primary" disabled>ပွဲစဉ် ရွေးပါ</button>
+    </div>
+    <div id="dockErr" class="dock-err"></div>
   </div>
 </div>
 
@@ -177,256 +302,599 @@ main { padding:12px; padding-bottom:110px; }
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
 
+const MAX_MIX_STAKE = 100000;
+const MAX_BD_STAKE = 500000;
+const MSG_CLOSED = 'ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ';
+const MSG_MAX_BD = 'အများဆုံး ထိုးကြေး 500000 ထိသာရပါသည်';
+const NOTIF_OPT_KEY = 'shweaoe_user_notif_enabled';
+
 let currentUser = null;
 let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
-let selectedLegs = new Map();
+let selectedLegs = [];
+let swRegistration = null;
 
-function toast(msg, kind = '') {
+function toast(msg, kind = 'info') {
   const t = $('toast');
   t.textContent = msg;
   t.className = 'toast ' + kind;
-  clearTimeout(t._tm);
-  t._tm = setTimeout(() => t.classList.add('hidden'), 3500);
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 3200);
 }
 
-async function api(url, opts = {}) {
-  const res = await fetch(url, {
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
+}
+
+function isNotifPrefEnabled() {
+  const v = localStorage.getItem(NOTIF_OPT_KEY);
+  return v === null ? true : v === '1';
+}
+
+async function refreshNotifToggleUI() {
+  const toggle = $('notifAllowanceToggle');
+  const statusEl = $('notifStatusText');
+  if (!toggle || !statusEl) return;
+
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toggle.checked = false;
+    toggle.disabled = true;
+    statusEl.textContent = 'ဤ Browser တွင် Push Notification မရပါ';
+    return;
+  }
+
+  toggle.disabled = false;
+  const prefOn = isNotifPrefEnabled();
+  const perm = Notification.permission;
+
+  if (perm === 'denied') {
+    toggle.checked = false;
+    statusEl.textContent = 'OFF · Browser Settings တွင် ပိတ်ထားပါသည်';
+    return;
+  }
+
+  let hasSub = false;
+  try {
+    const reg = swRegistration || await navigator.serviceWorker.getRegistration('/');
+    if (reg) {
+      const sub = await reg.pushManager.getSubscription();
+      hasSub = !!sub;
+    }
+  } catch {}
+
+  const active = prefOn && perm === 'granted' && hasSub;
+  toggle.checked = active;
+  statusEl.textContent = active
+    ? 'ON · Notification ခွင့်ပြုထားပါသည်'
+    : 'OFF · Notification ပိတ်ထားပါသည်';
+}
+
+async function setNotifAllowance(enable) {
+  const statusEl = $('notifStatusText');
+  if (!enable) {
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    try {
+      const reg = swRegistration || await navigator.serviceWorker.getRegistration('/');
+      if (reg) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch('/api/push/unsubscribe', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          await sub.unsubscribe();
+        }
+      }
+    } catch {}
+    await refreshNotifToggleUI();
+    toast('Notification ကို ပိတ်လိုက်ပါပြီ', 'info');
+    return;
+  }
+
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toast('ဤ Browser တွင် Push Notification မရပါ', 'error');
+    await refreshNotifToggleUI();
+    return;
+  }
+
+  let perm = Notification.permission;
+  if (perm === 'default') {
+    perm = await Notification.requestPermission();
+  }
+  if (perm !== 'granted') {
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    await refreshNotifToggleUI();
+    toast('Notification ခွင့်ပြုချက် မရရှိပါ', 'error');
+    return;
+  }
+
+  try {
+    swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
+    const vapidKey = (await keyRes.text()).trim();
+    if (!vapidKey) throw new Error('VAPID key missing');
+
+    let sub = await swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      sub = await swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+    const r = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
+    });
+    if (!r.ok) throw new Error('Subscribe failed');
+    localStorage.setItem(NOTIF_OPT_KEY, '1');
+    if (statusEl) statusEl.textContent = 'ON · Notification ခွင့်ပြုထားပါသည်';
+    await refreshNotifToggleUI();
+    toast('Notification ကို ဖွင့်လိုက်ပါပြီ', 'success');
+  } catch (e) {
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    await refreshNotifToggleUI();
+    toast('Notification ဖွင့်မရပါ: ' + e.message, 'error');
+  }
+}
+
+async function setupUserPush(requestPermissionIfNeeded = false) {
+  if (!isNotifPrefEnabled()) {
+    await refreshNotifToggleUI();
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  try {
+    swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    let perm = Notification.permission;
+    if (perm === 'default' && requestPermissionIfNeeded) {
+      perm = await Notification.requestPermission();
+    }
+    if (perm !== 'granted') {
+      await refreshNotifToggleUI();
+      return;
+    }
+
+    const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
+    const vapidKey = (await keyRes.text()).trim();
+    if (!vapidKey) return;
+
+    let sub = await swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      sub = await swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
+    });
+  } catch {}
+  await refreshNotifToggleUI();
+}
+
+function getMMTNow() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Yangon',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const map = {};
+  for (const p of parts) map[p.type] = p.value;
+  return {
+    dateStr: `${map.year}-${map.month}-${map.day}`,
+    hour: Number(map.hour),
+    minute: Number(map.minute),
+    epochMs: Date.parse(`${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}:${map.second}+06:30`),
+  };
+}
+
+function isPastBoardClose11(nowObj, boardDate) {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(String(boardDate || '')) ? boardDate : nowObj.dateStr;
+  const closeMs = Date.parse(`${base}T23:00:00+06:30`);
+  return nowObj.epochMs >= closeMs;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
   if (!res.ok) {
-    let detail = 'Error';
-    try { const j = await res.json(); detail = j.detail || detail; } catch {}
-    const err = new Error(detail);
-    err.status = res.status;
-    throw err;
+    let msg = 'Error';
+    try { const j = await res.json(); msg = j.detail || msg; } catch {}
+    const e = new Error(msg);
+    e.status = res.status;
+    throw e;
   }
   return res.json();
 }
 
-function renderSlipBar() {
-  const mode = currentTab === 'bd' ? 'BD' : 'MIX';
-  const legs = Array.from(selectedLegs.values()).filter(l => l.board_type === mode);
-  $('slipSummary').textContent = `${mode}: ${legs.length} ရွေးထားသည်`;
-}
-
-function togglePick(boardType, row, market, pick, label, odds) {
-  const mode = boardType === 'BD' ? 'BD' : 'MIX';
-  if (mode === 'BD') {
-    for (const [k, v] of selectedLegs.entries()) {
-      if (v.board_type === 'BD') selectedLegs.delete(k);
-    }
-  }
-  const rowKey = `${boardType}:${row.id}`;
-  const existing = selectedLegs.get(rowKey);
-  if (existing && existing.market === market && existing.pick === pick) {
-    selectedLegs.delete(rowKey);
-  } else {
-    selectedLegs.set(rowKey, {
-      board_type: mode,
-      key: `${row.id}:${market}:${pick}`,
-      row_id: String(row.id),
-      market,
-      pick,
-      label,
-      odds: Number(odds || 1.9),
-      hdp_text: row.hdp_text || '-',
-      away_hdp_text: row.away_hdp_text || '-',
-      ou_text: row.ou_text || '-',
-    });
-  }
-  renderBoardRows(boardType);
-  renderSlipBar();
-}
-
-function renderBoardRows(boardType) {
-  const bt = boardType.toUpperCase();
-  const data = boards[bt] || { meta: null, rows: [] };
-  const metaEl = bt === 'MIX' ? $('mixMeta') : $('bdMeta');
-  const rowsEl = bt === 'MIX' ? $('mixRows') : $('bdRows');
-  const m = data.meta;
-  metaEl.innerHTML = m
-    ? `<strong>${m.title}</strong> · ${m.board_date_label || m.board_date} · ပိတ်ချိန် ည 11:00<div class="rules">${m.rules_text || ''}</div>`
-    : '';
-
-  if (!data.rows.length) {
-    rowsEl.innerHTML = '<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>';
-    return;
-  }
-
-  rowsEl.innerHTML = data.rows.map(r => {
-    const rowKey = `${bt}:${r.id}`;
-    const sel = selectedLegs.get(rowKey);
-    const hdpActive = sel && sel.market === 'HDP' && sel.pick === 'HOME' ? 'active' : '';
-    const awActive = sel && sel.market === 'HDP' && sel.pick === 'AWAY' ? 'active' : '';
-    const ovActive = sel && sel.market === 'OU' && sel.pick === 'OVER' ? 'active' : '';
-    const unActive = sel && sel.market === 'OU' && sel.pick === 'UNDER' ? 'active' : '';
-    const hdpLbl = r.hdp_text && r.hdp_text !== '-' ? `${r.home} (${r.hdp_text})` : `${r.home} HDP`;
-    const awLbl = r.away_hdp_text && r.away_hdp_text !== '-' ? `${r.away} (${r.away_hdp_text})` : `${r.away} HDP`;
-    return `
-      <div class="match-row">
-        <div class="match-top">
-          <span>${r.home} vs ${r.away}</span>
-          <span class="match-time">${r.date_badge ? r.date_badge + ' ' : ''}${r.time_text || ''}</span>
-        </div>
-        <div class="picks">
-          <button class="pick-btn ${hdpActive}" data-bt="${bt}" data-rid="${r.id}" data-mkt="HDP" data-pick="HOME" data-lbl="${hdpLbl.replace(/"/g,'&quot;')}" data-odds="${r.home_odds}">${hdpLbl}</button>
-          <button class="pick-btn ${awActive}" data-bt="${bt}" data-rid="${r.id}" data-mkt="HDP" data-pick="AWAY" data-lbl="${awLbl.replace(/"/g,'&quot;')}" data-odds="${r.away_odds}">${awLbl}</button>
-          ${r.ou_text && r.ou_text !== '-' ? `
-            <button class="pick-btn ${ovActive}" data-bt="${bt}" data-rid="${r.id}" data-mkt="OU" data-pick="OVER" data-lbl="${(r.home + ' Over ' + r.ou_text).replace(/"/g,'&quot;')}" data-odds="${r.over_odds}">Over ${r.ou_text}</button>
-            <button class="pick-btn ${unActive}" data-bt="${bt}" data-rid="${r.id}" data-mkt="OU" data-pick="UNDER" data-lbl="${(r.home + ' Under ' + r.ou_text).replace(/"/g,'&quot;')}" data-odds="${r.under_odds}">Under ${r.ou_text}</button>
-          ` : ''}
-        </div>
-      </div>`;
-  }).join('');
-
-  rowsEl.querySelectorAll('.pick-btn').forEach(btn => {
-    btn.onclick = () => {
-      const bt2 = btn.dataset.bt;
-      const row = (boards[bt2]?.rows || []).find(x => String(x.id) === String(btn.dataset.rid));
-      if (!row) return;
-      togglePick(bt2, row, btn.dataset.mkt, btn.dataset.pick, btn.dataset.lbl, Number(btn.dataset.odds));
-    };
-  });
-}
-
-async function loadBoards() {
-  boards.MIX = await api('/api/boards/MIX');
-  boards.BD = await api('/api/boards/BD');
-  renderBoardRows('MIX');
-  renderBoardRows('BD');
-}
-
-async function loadGoalHistory() {
-  const logs = await api('/api/goal-score-history');
-  if (!logs.length) {
-    $('goalHistory').innerHTML = '<div class="empty">Goal Score မှတ်တမ်း မရှိသေးပါ</div>';
-    return;
-  }
-  $('goalHistory').innerHTML = logs.map(g => `
-    <div class="card">
-      <div style="color:var(--gold);font-weight:700;margin-bottom:6px">${g.board_type} · ${g.board_date}</div>
-      ${(g.matches || []).map(m => `
-        <div style="display:flex;justify-content:space-between;font-size:12px;padding:4px 0;border-bottom:1px dashed var(--border)">
-          <span>${m.date_badge ? m.date_badge + ' ' : ''}${m.home || ''} vs ${m.away || ''}</span>
-          <strong style="color:var(--green)">${m.home_score ?? '-'} - ${m.away_score ?? '-'}</strong>
-        </div>`).join('')}
-    </div>`).join('');
-}
-
-async function loadStatements() {
-  const data = await api('/api/statements');
-  const dates = data.dates || [];
-  if (!dates.length) {
-    $('stmtList').innerHTML = '<div class="empty">Statement မရှိသေးပါ</div>';
-    return;
-  }
-  $('stmtList').innerHTML = dates.map(d => `
-    <div class="card">
-      <div style="color:var(--gold);font-weight:700;margin-bottom:6px">${d.date} · +${fmt(d.plus_total)} / -${fmt(d.minus_total)}</div>
-      ${(d.slips || []).map(s => `
-        <div style="font-size:12px;padding:5px 0;border-bottom:1px dashed var(--border)">
-          <strong>#${s.id} ${s.slip_type}</strong> · Stake ${fmt(s.stake)} · <b>${s.status}</b> · Net ${fmt(s.net_payout)}
-        </div>`).join('')}
-    </div>`).join('');
-}
-
-async function loadNotifications() {
-  const rows = await api('/api/notifications');
-  if (!rows.length) {
-    $('notifList').innerHTML = '<div class="empty">Notification မရှိသေးပါ</div>';
-    return;
-  }
-  $('notifList').innerHTML = rows.map(n => `
-    <div class="card">
-      <div style="color:var(--gold);font-weight:700">${n.title}</div>
-      <div style="font-size:13px;margin-top:2px">${n.message}</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">${n.created_at}</div>
-    </div>`).join('');
-}
-
-async function refreshMe() {
-  const me = await api('/api/users/me');
-  currentUser = me;
-  $('hdrUser').textContent = me.username;
-  $('hdrBal').textContent = `${fmt(me.balance)} Ks`;
-}
-
-async function placeSlip() {
-  const stake = Number($('stakeInput').value || 0);
-  const isBd = currentTab === 'bd';
-  const mode = isBd ? 'SINGLE' : 'MIX';
-  const boardFilter = isBd ? 'BD' : 'MIX';
-  const legs = Array.from(selectedLegs.values()).filter(l => l.board_type === boardFilter);
-  if (!legs.length) { toast('ပွဲစဉ် ရွေးချယ်ပါ', 'error'); return; }
-  if (stake <= 0) { toast('လောင်းကြေး ထည့်ပါ', 'error'); return; }
+async function checkSession() {
   try {
-    const res = await api('/api/slips', {
-      method: 'POST',
-      body: JSON.stringify({ user_id: currentUser.id, mode, stake, legs }),
-    });
-    toast(`Slip #${res.slip_id} တင်ပြီးပါပြီ`, 'success');
-    $('stakeInput').value = '';
-    for (const [k, v] of selectedLegs.entries()) {
-      if (v.board_type === boardFilter) selectedLegs.delete(k);
-    }
-    renderBoardRows(boardFilter);
-    renderSlipBar();
-    await refreshMe();
-  } catch (e) {
-    toast(e.message, 'error');
+    currentUser = await api('/api/users/me');
+    showApp();
+  } catch {
+    $('loginOverlay').classList.remove('hidden');
+    $('appShell').classList.add('hidden');
   }
 }
 
 async function doLogin() {
   const username = $('loginUsername').value.trim();
   const password = $('loginPassword').value;
+  $('loginErr').textContent = '';
   try {
-    currentUser = await api('/api/users/login', {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    });
-    $('userLoginErr').textContent = '';
+    currentUser = await api('/api/users/login', { method: 'POST', body: JSON.stringify({ username, password }) });
     showApp();
+    await setupUserPush(true);
   } catch (e) {
-    $('userLoginErr').textContent = e.message;
+    $('loginErr').textContent = e.message;
   }
 }
 
-async function showApp() {
-  $('userLoginScreen').classList.add('hidden');
-  $('userApp').classList.remove('hidden');
-  await refreshMe();
-  await loadBoards();
-  renderSlipBar();
+async function doLogout() {
+  await api('/api/users/logout', { method: 'POST' });
+  currentUser = null;
+  selectedLegs = [];
+  location.reload();
+}
+
+function renderUserChip() {
+  if (!currentUser) return;
+  $('hdrUsername').textContent = currentUser.username;
+  $('hdrBalance').textContent = `${fmt(currentUser.balance)} Ks`;
+}
+
+function showApp() {
+  $('loginOverlay').classList.add('hidden');
+  $('appShell').classList.remove('hidden');
+  renderUserChip();
+  loadBoard('MIX');
+  loadBoard('BD');
+  connectSSE();
+  setupUserPush(false);
+}
+
+async function loadBoard(type) {
+  try {
+    const data = await api(`/api/boards/${type}`);
+    boards[type] = data;
+    if (type === 'MIX') renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
+    if (type === 'BD') renderBoard('BD', 'bdRules', 'bdDateBanner', 'bdRows');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function isPicked(rowId, market, pick) {
+  return selectedLegs.some(l => String(l.row_id) === String(rowId) && l.market === market && l.pick === pick);
+}
+
+function togglePick(boardType, row, market, pick, label, odds) {
+  const nowObj = getMMTNow();
+  const bDate = boards[boardType]?.meta?.board_date || '';
+  if (isPastBoardClose11(nowObj, bDate)) {
+    toast(MSG_CLOSED, 'error');
+    return;
+  }
+
+  const mode = boardType === 'MIX' ? 'MIX' : 'SINGLE';
+  if (selectedLegs.length && selectedLegs[0]._mode !== mode) {
+    selectedLegs = [];
+  }
+  const key = `${boardType}_${row.id}_${market}_${pick}`;
+  const idx = selectedLegs.findIndex(l => l.key === key);
+  if (idx >= 0) {
+    selectedLegs.splice(idx, 1);
+  } else {
+    if (mode === 'SINGLE') {
+      selectedLegs = [];
+    } else {
+      selectedLegs = selectedLegs.filter(l => String(l.row_id) !== String(row.id));
+    }
+    selectedLegs.push({
+      key,
+      row_id: String(row.id),
+      market,
+      pick,
+      label,
+      odds: odds || 2.0,
+      outcome: 'PENDING',
+      pct: 0,
+      hdp_text: row.hdp_text || '-',
+      away_hdp_text: row.away_hdp_text || '-',
+      ou_text: row.ou_text || '-',
+      _mode: mode,
+    });
+  }
+  renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
+  renderBoard('BD', 'bdRules', 'bdDateBanner', 'bdRows');
+  renderDock();
+}
+
+function renderBoard(type, rulesId, bannerId, rowsId) {
+  const meta = boards[type].meta;
+  const rows = boards[type].rows || [];
+  $(rulesId).textContent = meta?.rules_text || '';
+
+  const dateLabel = meta?.board_date_label || '';
+  const banner = $(bannerId);
+  if (dateLabel) {
+    const closedTxt = meta?.is_closed_now ? ' · 🔒 ပိတ်ချိန်ကျော်လွန်ပါပြီ' : ' · ပိတ်ချိန် ည 11:00 MMT';
+    banner.textContent = `📅 ${dateLabel}${closedTxt}`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  if (!rows.length) {
+    $(rowsId).innerHTML = '<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>';
+    return;
+  }
+
+  const bdate = meta?.board_date || '';
+  $(rowsId).innerHTML = rows.map(r => {
+    const fin = Number(r.is_finished) === 1;
+    const score = fin && r.home_score !== null ? `FT ${r.home_score}-${r.away_score}` : '';
+    const hSel = isPicked(r.id, 'HDP', 'HOME') ? 'selected' : '';
+    const aSel = isPicked(r.id, 'HDP', 'AWAY') ? 'selected' : '';
+    const oSel = isPicked(r.id, 'OU', 'OVER') ? 'selected' : '';
+    const uSel = isPicked(r.id, 'OU', 'UNDER') ? 'selected' : '';
+    const hLine = r.hdp_text && r.hdp_text !== '-' ? r.hdp_text : '';
+    const aLine = r.away_hdp_text && r.away_hdp_text !== '-' ? r.away_hdp_text : '';
+    const ou = r.ou_text && r.ou_text !== '-' ? r.ou_text : '';
+    const showDateBadge = r.match_date && r.match_date !== bdate;
+
+    return `
+      <div class="match-card">
+        <div class="match-top">
+          <span class="match-time-wrap">
+            <span class="match-time">${r.time_text || ''}</span>
+            ${showDateBadge ? `<span class="date-badge">${r.date_badge || r.match_date}</span>` : ''}
+          </span>
+          <span class="match-score">${score}</span>
+        </div>
+        <div class="match-teams">
+          <button class="pick-btn ${hSel}" onclick='onPick("${type}", ${r.id}, "HDP", "HOME")'>
+            <span>${r.home}</span><span class="line">${hLine}</span>
+          </button>
+          <button class="pick-btn ${aSel}" onclick='onPick("${type}", ${r.id}, "HDP", "AWAY")'>
+            <span>${r.away}</span><span class="line">${aLine}</span>
+          </button>
+        </div>
+        ${ou ? `
+          <div class="ou-row">
+            <button class="pick-btn ${oSel}" onclick='onPick("${type}", ${r.id}, "OU", "OVER")'>
+              <span>Over</span><span class="line">${ou}</span>
+            </button>
+            <button class="pick-btn ${uSel}" onclick='onPick("${type}", ${r.id}, "OU", "UNDER")'>
+              <span>Under</span><span class="line">${ou}</span>
+            </button>
+          </div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+window.onPick = function(type, rowId, market, pick) {
+  const row = (boards[type].rows || []).find(r => r.id === rowId);
+  if (!row) return;
+  let label = '';
+  let odds = 2.0;
+  if (market === 'HDP') {
+    label = pick === 'HOME' ? `${row.home} (${row.hdp_text || '-'})` : `${row.away} (${row.away_hdp_text || '-'})`;
+    odds = pick === 'HOME' ? (row.home_odds || 1.9) : (row.away_odds || 1.9);
+  } else {
+    label = `${row.home} ${pick === 'OVER' ? 'Over' : 'Under'} (${row.ou_text || '-'})`;
+    odds = pick === 'OVER' ? (row.over_odds || 1.9) : (row.under_odds || 1.9);
+  }
+  togglePick(type, row, market, pick, label, odds);
+};
+
+function renderDock() {
+  const n = selectedLegs.length;
+  const isBd = n > 0 && selectedLegs[0]._mode === 'SINGLE';
+  $('dockSummary').textContent = isBd ? `ရွေးထားသော ပွဲစဉ် ${n}/1` : `ရွေးထားသော ပွဲစဉ် ${n}/7`;
+  const btn = $('submitSlipBtn');
+  if (!n) {
+    btn.disabled = true;
+    btn.textContent = 'ပွဲစဉ် ရွေးပါ';
+    $('dockErr').textContent = '';
+    return;
+  }
+  if (isBd) {
+    btn.disabled = false;
+    btn.textContent = 'BD တင်မည်';
+    $('dockErr').textContent = '';
+  } else {
+    const hasHdp = selectedLegs.some(l => l.market === 'HDP');
+    if (n < 3) {
+      btn.disabled = true;
+      btn.textContent = 'မညီသေးပါ';
+      $('dockErr').textContent = 'အနည်းဆုံး ၃ သင်း ရွေးပါ';
+    } else if (!hasHdp) {
+      btn.disabled = true;
+      btn.textContent = 'မညီသေးပါ';
+      $('dockErr').textContent = 'ဘော်ဒီ/HDP အနည်းဆုံး ၁ သင်း ပါရမည်';
+    } else {
+      btn.disabled = false;
+      btn.textContent = 'မောင်း တင်မည်';
+      $('dockErr').textContent = '';
+    }
+  }
+}
+
+async function submitSlip() {
+  const stake = parseFloat($('stakeInput').value || 0);
+  if (!selectedLegs.length) return;
+  if (!stake || stake <= 0) { toast('လောင်းကြေး ထည့်ပါ', 'error'); return; }
+
+  const mode = selectedLegs[0]._mode;
+  const bt = mode === 'MIX' ? 'MIX' : 'BD';
+  const bDate = boards[bt]?.meta?.board_date || '';
+  const nowObj = getMMTNow();
+
+  if (isPastBoardClose11(nowObj, bDate)) {
+    $('dockErr').textContent = MSG_CLOSED;
+    toast(MSG_CLOSED, 'error');
+    return;
+  }
+
+  if (mode === 'SINGLE' && stake > MAX_BD_STAKE) {
+    $('dockErr').textContent = MSG_MAX_BD;
+    toast(MSG_MAX_BD, 'error');
+    return;
+  }
+  if (mode === 'MIX' && stake > MAX_MIX_STAKE) {
+    $('dockErr').textContent = `မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`;
+    toast(`မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`, 'error');
+    return;
+  }
+
+  const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => rest);
+  try {
+    const res = await api('/api/slips', {
+      method: 'POST',
+      body: JSON.stringify({ mode, stake, legs: cleanLegs }),
+    });
+    selectedLegs = [];
+    $('stakeInput').value = '';
+    renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
+    renderBoard('BD', 'bdRules', 'bdDateBanner', 'bdRows');
+    renderDock();
+    toast(`Slip #${res.slip_id} တင်ပြီးပါပြီ`, 'success');
+    currentUser = await api('/api/users/me');
+    renderUserChip();
+  } catch (e) {
+    $('dockErr').textContent = e.message;
+    toast(e.message, 'error');
+  }
+}
+
+async function loadMySlips() {
+  try {
+    const slips = await api('/api/slips');
+    if (!slips.length) { $('mySlips').innerHTML = '<div class="empty">Slip မရှိသေးပါ</div>'; return; }
+    $('mySlips').innerHTML = slips.map(s => {
+      const st = (s.status || 'PENDING').toLowerCase();
+      return `
+        <div class="slip-card ${st}">
+          <div class="slip-head"><span>#${s.id} · ${s.slip_type}</span><span class="badge ${st}">${s.status}</span></div>
+          <div class="slip-meta"><span>Stake ${fmt(s.stake)}</span><span>Net ${fmt(s.net_payout)}</span><span>${s.created_at || ''}</span></div>
+          ${(s.legs || []).map(l => `<div class="leg-row"><span>${l.label || ''}</span><span>${l.outcome || 'PENDING'}</span></div>`).join('')}
+          ${s.praise_text ? `<div class="praise">${s.praise_text}</div>` : ''}
+        </div>`;
+    }).join('');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadStatements() {
+  try {
+    const data = await api('/api/statements');
+    $('stmtDates').innerHTML = (data.dates || []).map(d => `
+      <div class="stmt-card">
+        <div class="stmt-head"><span>${d.date}</span><span>+${fmt(d.plus_total)} / -${fmt(d.minus_total)}</span></div>
+        ${(d.slips || []).map(s => `<div class="leg-row"><span>#${s.id} ${s.slip_type} (${s.status})</span><span>Stake ${fmt(s.stake)}</span></div>`).join('')}
+      </div>`).join('') || '<div class="empty">စာရင်း မရှိသေးပါ</div>';
+    $('ledgerDates').innerHTML = (data.ledger_dates || []).map(d => `
+      <div class="stmt-card">
+        <div class="stmt-head"><span>Ledger · ${d.date}</span></div>
+        ${(d.entries || []).map(e => `<div class="ledger-item"><span>${e.entry_type} · ${e.detail}</span><span>${fmt(e.amount)}</span></div>`).join('')}
+      </div>`).join('');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadGoalsTab() {
+  try {
+    const hist = await api('/api/goal-score-history');
+    $('goalHistory').innerHTML = (hist || []).map(h => `
+      <div class="goal-card">
+        <div class="goal-head"><span>${h.board_date} (${h.board_type})</span><span>${h.is_completed ? '✅ Completed' : '⏳ Ongoing'}</span></div>
+        ${(h.matches || []).map(m => {
+          const sc = m.is_finished && m.home_score !== null ? `${m.home_score}-${m.away_score}` : 'Pending';
+          const badge = m.match_date && m.match_date !== h.board_date && m.date_badge ? `<span class="date-badge">${m.date_badge}</span> ` : '';
+          return `<div class="goal-row"><span>${badge}${m.time_text || ''} · ${m.home} vs ${m.away}</span><span>${sc}</span></div>`;
+        }).join('')}
+      </div>`).join('') || '<div class="empty">Goal Score မှတ်တမ်း မရှိသေးပါ</div>';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadNotificationsTab() {
+  await refreshNotifToggleUI();
+  try {
+    const rows = await api('/api/notifications?limit=30');
+    if (!rows || !rows.length) {
+      $('userNotificationsList').innerHTML = '<div class="empty">Notification မရှိသေးပါ</div>';
+      return;
+    }
+    $('userNotificationsList').innerHTML = rows.map(n => `
+      <div class="notif-item">
+        <div class="notif-item-head">
+          <span>${n.title || 'ရွှေအိုး'}</span>
+          <span class="notif-item-time">${n.created_at || ''}</span>
+        </div>
+        <div class="notif-item-msg">${n.message || ''}</div>
+      </div>`).join('');
+  } catch (e) {
+    $('userNotificationsList').innerHTML = `<div class="empty">${e.message}</div>`;
+  }
 }
 
 function switchTab(tab) {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
   document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
-  renderSlipBar();
-  if (tab === 'goal') loadGoalHistory();
+  if (tab === 'mix') loadBoard('MIX');
+  else if (tab === 'bd') loadBoard('BD');
+  else if (tab === 'slips') loadMySlips();
   else if (tab === 'stmt') loadStatements();
-  else if (tab === 'notif') loadNotifications();
+  else if (tab === 'goals') loadGoalsTab();
+  else if (tab === 'notifications') loadNotificationsTab();
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
-  $('userLoginBtn').onclick = doLogin;
-  $('loginPassword').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
-  $('userLogoutBtn').onclick = async () => { await api('/api/users/logout', { method: 'POST' }); location.reload(); };
-  $('placeSlipBtn').onclick = placeSlip;
-  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+let sse = null;
+function connectSSE() {
+  if (sse) return;
+  sse = new EventSource('/api/events');
+  sse.addEventListener('board_updated', () => {
+    loadBoard('MIX');
+    loadBoard('BD');
+    if (currentTab === 'goals') loadGoalsTab();
+    if (currentTab === 'notifications') loadNotificationsTab();
+  });
+  sse.addEventListener('user_updated', async () => {
+    try { currentUser = await api('/api/users/me'); renderUserChip(); } catch {}
+  });
+  sse.addEventListener('slip_settled', () => {
+    if (currentTab === 'slips') loadMySlips();
+    if (currentTab === 'stmt') loadStatements();
+  });
+  sse.onerror = () => { sse.close(); sse = null; setTimeout(connectSSE, 5000); };
+}
 
-  try {
-    await refreshMe();
-    await showApp();
-  } catch {
-    $('userLoginScreen').classList.remove('hidden');
-    $('userApp').classList.add('hidden');
-  }
+document.addEventListener('DOMContentLoaded', () => {
+  $('loginSubmitBtn').onclick = doLogin;
+  $('loginPassword').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
+  $('logoutBtn').onclick = doLogout;
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  $('notifAllowanceToggle').onchange = e => setNotifAllowance(e.target.checked);
+  $('clearPicksBtn').onclick = () => {
+    selectedLegs = [];
+    renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
+    renderBoard('BD', 'bdRules', 'bdDateBanner', 'bdRows');
+    renderDock();
+  };
+  $('submitSlipBtn').onclick = submitSlip;
+  checkSession();
 });
 </script>
 </body>
