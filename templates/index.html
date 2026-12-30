@@ -71,7 +71,7 @@ header {
   position:sticky; top:57px; z-index:90; overflow-x:auto;
 }
 .tab {
-  flex:1; min-width:68px; padding:11px 6px; background:transparent; color:var(--muted);
+  flex:1; min-width:74px; padding:11px 6px; background:transparent; color:var(--muted);
   border-radius:0; border-bottom:2px solid transparent; font-weight:500;
   white-space:nowrap; font-size:13px;
 }
@@ -147,26 +147,43 @@ main { padding:12px; padding-bottom:150px; }
   color:#6ee7b7; font-size:12px; font-weight:600;
 }
 
-.stmt-card {
+.stmt-card, .goal-card {
   background:var(--card); border:1px solid var(--border);
   border-radius:10px; padding:12px; margin-bottom:10px;
 }
-.stmt-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); margin-bottom:8px; }
-.ledger-item {
+.stmt-head, .goal-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); margin-bottom:8px; }
+.ledger-item, .goal-row {
   display:flex; justify-content:space-between; font-size:12px;
-  padding:6px 0; border-bottom:1px dashed var(--border);
+  padding:6px 8px; background:var(--card2); border-radius:6px; margin-bottom:4px;
 }
-.ledger-item:last-child { border-bottom:none; }
 
-.goal-card {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
+.notif-toggle-card {
+  background:var(--card); border:1px solid var(--border); border-radius:12px;
+  padding:14px; margin-bottom:12px;
+  display:flex; justify-content:space-between; align-items:center; gap:12px;
 }
-.goal-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); margin-bottom:8px; }
-.goal-row {
-  display:flex; justify-content:space-between; font-size:12px;
-  padding:5px 8px; background:var(--card2); border-radius:6px; margin-bottom:4px;
+.notif-toggle-title { font-weight:700; color:var(--gold); font-size:14px; }
+.notif-toggle-sub { font-size:12px; color:var(--muted); margin-top:2px; }
+.switch { position:relative; display:inline-block; width:54px; height:30px; flex-shrink:0; }
+.switch input { opacity:0; width:0; height:0; }
+.slider {
+  position:absolute; cursor:pointer; inset:0; background:#374151;
+  transition:.2s; border-radius:30px;
 }
+.slider:before {
+  position:absolute; content:""; height:22px; width:22px; left:4px; bottom:4px;
+  background:#fff; transition:.2s; border-radius:50%;
+}
+input:checked + .slider { background:var(--green); }
+input:checked + .slider:before { transform:translateX(24px); }
+
+.notif-item {
+  background:var(--card); border:1px solid var(--border); border-left:3px solid var(--green);
+  border-radius:10px; padding:12px; margin-bottom:8px;
+}
+.notif-item-head { display:flex; justify-content:space-between; font-weight:700; color:var(--gold); font-size:13px; margin-bottom:4px; }
+.notif-item-time { font-size:11px; color:var(--muted); }
+.notif-item-msg { font-size:13px; color:var(--text); }
 
 #slipDock {
   position:fixed; bottom:0; left:0; right:0; z-index:150;
@@ -222,6 +239,7 @@ main { padding:12px; padding-bottom:150px; }
     <button class="tab" data-tab="slips">ကျွန်ုပ် Slip</button>
     <button class="tab" data-tab="stmt">စာရင်း</button>
     <button class="tab" data-tab="goals">Goal Score</button>
+    <button class="tab" data-tab="notifications">Notifications</button>
   </nav>
 
   <main>
@@ -249,6 +267,20 @@ main { padding:12px; padding-bottom:150px; }
     <section id="tab-goals" class="panel">
       <div id="goalHistory"></div>
     </section>
+
+    <section id="tab-notifications" class="panel">
+      <div class="notif-toggle-card">
+        <div>
+          <div class="notif-toggle-title">App Notification Allowance</div>
+          <div class="notif-toggle-sub" id="notifStatusText">စစ်ဆေးနေပါသည်...</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="notifAllowanceToggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div id="userNotificationsList"></div>
+    </section>
   </main>
 
   <div id="slipDock">
@@ -274,13 +306,13 @@ const MAX_MIX_STAKE = 100000;
 const MAX_BD_STAKE = 500000;
 const MSG_CLOSED = 'ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ';
 const MSG_MAX_BD = 'အများဆုံး ထိုးကြေး 500000 ထိသာရပါသည်';
+const NOTIF_OPT_KEY = 'shweaoe_user_notif_enabled';
 
 let currentUser = null;
 let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
 let swRegistration = null;
-let _pushSetupChain = Promise.resolve();
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -297,48 +329,101 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
 }
 
-function setupUserPush(requestPermissionIfNeeded = false) {
-  _pushSetupChain = _pushSetupChain
-    .then(() => _setupUserPushImpl(requestPermissionIfNeeded))
-    .catch(() => {});
-  return _pushSetupChain;
+function isNotifPrefEnabled() {
+  const v = localStorage.getItem(NOTIF_OPT_KEY);
+  return v === null ? true : v === '1';
 }
 
-async function _setupUserPushImpl(requestPermissionIfNeeded = false) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    console.warn('[PUSH] not supported');
+async function refreshNotifToggleUI() {
+  const toggle = $('notifAllowanceToggle');
+  const statusEl = $('notifStatusText');
+  if (!toggle || !statusEl) return;
+
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toggle.checked = false;
+    toggle.disabled = true;
+    statusEl.textContent = 'ဤ Browser တွင် Push Notification မရပါ';
     return;
   }
+
+  toggle.disabled = false;
+  const prefOn = isNotifPrefEnabled();
+  const perm = Notification.permission;
+
+  if (perm === 'denied') {
+    toggle.checked = false;
+    statusEl.textContent = 'OFF · Browser Settings တွင် ပိတ်ထားပါသည်';
+    return;
+  }
+
+  let hasSub = false;
+  try {
+    const reg = swRegistration || await navigator.serviceWorker.getRegistration('/');
+    if (reg) {
+      const sub = await reg.pushManager.getSubscription();
+      hasSub = !!sub;
+    }
+  } catch {}
+
+  const active = prefOn && perm === 'granted' && hasSub;
+  toggle.checked = active;
+  statusEl.textContent = active
+    ? 'ON · Notification ခွင့်ပြုထားပါသည်'
+    : 'OFF · Notification ပိတ်ထားပါသည်';
+}
+
+async function setNotifAllowance(enable) {
+  const statusEl = $('notifStatusText');
+  if (!enable) {
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    try {
+      const reg = swRegistration || await navigator.serviceWorker.getRegistration('/');
+      if (reg) {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch('/api/push/unsubscribe', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          });
+          await sub.unsubscribe();
+        }
+      }
+    } catch {}
+    await refreshNotifToggleUI();
+    toast('Notification ကို ပိတ်လိုက်ပါပြီ', 'info');
+    return;
+  }
+
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toast('ဤ Browser တွင် Push Notification မရပါ', 'error');
+    await refreshNotifToggleUI();
+    return;
+  }
+
+  let perm = Notification.permission;
+  if (perm === 'default') {
+    perm = await Notification.requestPermission();
+  }
+  if (perm !== 'granted') {
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    await refreshNotifToggleUI();
+    toast('Notification ခွင့်ပြုချက် မရရှိပါ', 'error');
+    return;
+  }
+
   try {
     swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    let perm = Notification.permission;
-    if (perm === 'default' && requestPermissionIfNeeded) {
-      perm = await Notification.requestPermission();
-    }
-    if (perm !== 'granted') { console.warn('[PUSH] permission =', perm); return; }
-
     const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
     const vapidKey = (await keyRes.text()).trim();
-    if (!vapidKey) {
-      console.warn('[PUSH] VAPID public key empty');
-      toast('Push setup failed: VAPID key empty', 'error');
-      return;
-    }
+    if (!vapidKey) throw new Error('VAPID key missing');
 
-    const curKey = urlBase64ToUint8Array(vapidKey);
     let sub = await swRegistration.pushManager.getSubscription();
-    if (sub) {
-      const oldKeyRaw = sub.options && sub.options.applicationServerKey ? sub.options.applicationServerKey : null;
-      if (oldKeyRaw) {
-        const oldKey = new Uint8Array(oldKeyRaw);
-        const same = oldKey.length === curKey.length && oldKey.every((b, i) => b === curKey[i]);
-        if (!same) { try { await sub.unsubscribe(); } catch (_) {} sub = null; }
-      }
-    }
     if (!sub) {
       sub = await swRegistration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: curKey,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
       });
     }
     const r = await fetch('/api/push/subscribe', {
@@ -347,10 +432,54 @@ async function _setupUserPushImpl(requestPermissionIfNeeded = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
     });
-    console.log('[PUSH] user subscribed', sub.endpoint.slice(0, 50), r.status);
+    if (!r.ok) throw new Error('Subscribe failed');
+    localStorage.setItem(NOTIF_OPT_KEY, '1');
+    if (statusEl) statusEl.textContent = 'ON · Notification ခွင့်ပြုထားပါသည်';
+    await refreshNotifToggleUI();
+    toast('Notification ကို ဖွင့်လိုက်ပါပြီ', 'success');
   } catch (e) {
-    console.warn('[PUSH] user setup failed:', e);
+    localStorage.setItem(NOTIF_OPT_KEY, '0');
+    await refreshNotifToggleUI();
+    toast('Notification ဖွင့်မရပါ: ' + e.message, 'error');
   }
+}
+
+async function setupUserPush(requestPermissionIfNeeded = false) {
+  if (!isNotifPrefEnabled()) {
+    await refreshNotifToggleUI();
+    return;
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  try {
+    swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    let perm = Notification.permission;
+    if (perm === 'default' && requestPermissionIfNeeded) {
+      perm = await Notification.requestPermission();
+    }
+    if (perm !== 'granted') {
+      await refreshNotifToggleUI();
+      return;
+    }
+
+    const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
+    const vapidKey = (await keyRes.text()).trim();
+    if (!vapidKey) return;
+
+    let sub = await swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      sub = await swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidKey),
+      });
+    }
+    await fetch('/api/push/subscribe', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sub.toJSON(), role: 'user' }),
+    });
+  } catch {}
+  await refreshNotifToggleUI();
 }
 
 function getMMTNow() {
@@ -699,6 +828,27 @@ async function loadGoalsTab() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+async function loadNotificationsTab() {
+  await refreshNotifToggleUI();
+  try {
+    const rows = await api('/api/notifications?limit=30');
+    if (!rows || !rows.length) {
+      $('userNotificationsList').innerHTML = '<div class="empty">Notification မရှိသေးပါ</div>';
+      return;
+    }
+    $('userNotificationsList').innerHTML = rows.map(n => `
+      <div class="notif-item">
+        <div class="notif-item-head">
+          <span>${n.title || 'ရွှေအိုး'}</span>
+          <span class="notif-item-time">${n.created_at || ''}</span>
+        </div>
+        <div class="notif-item-msg">${n.message || ''}</div>
+      </div>`).join('');
+  } catch (e) {
+    $('userNotificationsList').innerHTML = `<div class="empty">${e.message}</div>`;
+  }
+}
+
 function switchTab(tab) {
   currentTab = tab;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
@@ -708,6 +858,7 @@ function switchTab(tab) {
   else if (tab === 'slips') loadMySlips();
   else if (tab === 'stmt') loadStatements();
   else if (tab === 'goals') loadGoalsTab();
+  else if (tab === 'notifications') loadNotificationsTab();
 }
 
 let sse = null;
@@ -718,6 +869,7 @@ function connectSSE() {
     loadBoard('MIX');
     loadBoard('BD');
     if (currentTab === 'goals') loadGoalsTab();
+    if (currentTab === 'notifications') loadNotificationsTab();
   });
   sse.addEventListener('user_updated', async () => {
     try { currentUser = await api('/api/users/me'); renderUserChip(); } catch {}
@@ -734,6 +886,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('loginPassword').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
   $('logoutBtn').onclick = doLogout;
   document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
+  $('notifAllowanceToggle').onchange = e => setNotifAllowance(e.target.checked);
   $('clearPicksBtn').onclick = () => {
     selectedLegs = [];
     renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
@@ -741,19 +894,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDock();
   };
   $('submitSlipBtn').onclick = submitSlip;
-
-  document.addEventListener('pointerdown', function () {
-    if (currentUser && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      setupUserPush(true);
-    }
-  }, { once: true });
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', (ev) => {
-      if (ev.data && ev.data.type === 'resubscribe') setupUserPush(false);
-    });
-  }
-
   checkSession();
 });
 </script>
