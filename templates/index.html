@@ -185,6 +185,50 @@ input:checked + .slider:before { transform:translateX(24px); }
 .notif-item-time { font-size:11px; color:var(--muted); }
 .notif-item-msg { font-size:13px; color:var(--text); }
 
+/* --- MONEY TAB --- */
+.money-subtabs { display:flex; gap:8px; margin-bottom:12px; }
+.money-subtab {
+  flex:1; background:var(--card2); border:1px solid var(--border);
+  color:var(--text); padding:9px; border-radius:8px; font-weight:600; font-size:13px;
+}
+.money-subtab.active { background:var(--gold); color:#000; border-color:var(--gold); }
+.money-box {
+  background:var(--card); border:1px solid var(--border); border-radius:10px;
+  padding:12px; margin-bottom:12px; display:flex; flex-direction:column; gap:8px;
+}
+.money-box h4 { color:var(--gold); font-size:14px; }
+.money-box label { font-size:12px; color:var(--muted); margin-top:4px; }
+.money-info-row {
+  display:flex; justify-content:space-between; font-size:13px;
+  padding:4px 0; border-bottom:1px dashed var(--border);
+}
+.money-info-row:last-child { border-bottom:none; }
+.money-info-row .val { font-weight:700; color:var(--gold); text-align:right; word-break:break-all; }
+.money-err { color:#fca5a5; font-size:12px; min-height:16px; }
+.support-box {
+  background:rgba(59,130,246,.12); border:1px solid rgba(59,130,246,.4);
+  border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:12px; color:#93c5fd;
+  line-height:1.6;
+}
+.support-box .val { font-weight:700; color:#bfdbfe; }
+.money-history-item {
+  background:var(--card); border:1px solid var(--border);
+  border-left:3px solid var(--gold); border-radius:10px;
+  padding:10px 12px; margin-bottom:8px;
+}
+.money-history-item.deposit { border-left-color:var(--green); }
+.money-history-item.withdraw { border-left-color:var(--blue); }
+.money-history-head {
+  display:flex; justify-content:space-between; font-weight:700;
+  margin-bottom:4px; font-size:13px; flex-wrap:wrap; gap:6px;
+}
+.money-history-meta { font-size:12px; color:var(--muted); }
+.money-history-item .badge { padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700; }
+.badge.PENDING { background:#374151; color:#fbbf24; }
+.badge.APPROVED, .badge.PAID { background:#065f46; color:#34d399; }
+.badge.REJECTED { background:#7f1d1d; color:#fca5a5; }
+.money-hint { font-size:11px; color:var(--muted); margin-top:-4px; }
+
 #slipDock {
   position:fixed; bottom:0; left:0; right:0; z-index:150;
   background:var(--card); border-top:2px solid var(--green);
@@ -239,6 +283,7 @@ input:checked + .slider:before { transform:translateX(24px); }
     <button class="tab" data-tab="slips">ကျွန်ုပ် Slip</button>
     <button class="tab" data-tab="stmt">စာရင်း</button>
     <button class="tab" data-tab="goals">Goal Score</button>
+    <button class="tab" data-tab="money">ငွေအထုတ်အသွင်း</button>
     <button class="tab" data-tab="notifications">Notifications</button>
   </nav>
 
@@ -266,6 +311,54 @@ input:checked + .slider:before { transform:translateX(24px); }
 
     <section id="tab-goals" class="panel">
       <div id="goalHistory"></div>
+    </section>
+
+    <section id="tab-money" class="panel">
+      <div class="money-subtabs">
+        <button class="money-subtab active" data-money-tab="deposit">ငွေထည့်သွင်းရန်</button>
+        <button class="money-subtab" data-money-tab="withdraw">ငွေထုတ်ရန်</button>
+      </div>
+
+      <!-- (A) DEPOSIT -->
+      <div id="moneyDepositSection">
+        <div class="money-box">
+          <h4>ငွေလွှဲရမည့် KPay Account</h4>
+          <div class="money-info-row"><span>Ph No</span><span class="val" id="depKpayPh">-</span></div>
+          <div class="money-info-row"><span>Account name</span><span class="val" id="depKpayName">-</span></div>
+        </div>
+        <div class="money-box">
+          <label>ထည့်သွင်းမည့် ငွေပမာဏ (အနည်းဆုံး 10,000)</label>
+          <input id="depAmount" type="number" inputmode="numeric" placeholder="10000">
+          <label>ငွေလွှဲပြေစာမှ နောက်ဆုံးဂဏန်း ၅ လုံး</label>
+          <input id="depLast5" maxlength="5" inputmode="numeric" placeholder="12345">
+          <div class="money-hint">ငွေလွှဲပြေစာ (သို့) Transaction ID ရဲ့ နောက်ဆုံး ဂဏန်း ၅ လုံးကို ဖြည့်ပါ</div>
+          <div id="depErr" class="money-err"></div>
+          <button id="depSubmitBtn" class="primary">အတည်ပြုရန်</button>
+        </div>
+      </div>
+
+      <!-- (B) WITHDRAW -->
+      <div id="moneyWithdrawSection" class="hidden">
+        <div class="money-box">
+          <label>ငွေထုတ်ယူမည့် KPay Ph No</label>
+          <input id="wdPh" placeholder="09xxxxxxxxx">
+          <label>Account Name</label>
+          <input id="wdName" placeholder="Account name">
+          <label>ထုတ်ယူမည့် ငွေပမာဏ</label>
+          <input id="wdAmount" type="number" readonly>
+          <div class="money-hint">Balance ရှိသမျှ အကုန် ထုတ်ယူပါမည်။ ပိုမထုတ်နိုင်ပါ။</div>
+          <div id="wdErr" class="money-err"></div>
+          <button id="wdSubmitBtn" class="primary">အတည်ပြုရန်</button>
+        </div>
+      </div>
+
+      <div class="support-box">
+        ❓ ငွေလွှဲပြီး (သို့) ငွေထုတ်ယူရန် Account ပို့ပြီး <b>၁ နာရီအတွင်း</b> Admin မှ အကြောင်းမပြန်ပါက အောက်ပါဖုန်းနံပါတ်သို့ ဆက်သွယ်ပါ —<br>
+        📞 Ph No: <span class="val" id="moneySupportPhone">-</span>
+      </div>
+
+      <h4 style="color:var(--gold);margin:10px 0 8px">တောင်းဆိုမှု မှတ်တမ်း</h4>
+      <div id="moneyHistory"></div>
     </section>
 
     <section id="tab-notifications" class="panel">
@@ -313,6 +406,8 @@ let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
 let swRegistration = null;
+let moneyInfo = { kpay_deposit_ph: '', kpay_deposit_name: '', support_phone: '', deposit_min: 10000, user_balance: 0 };
+let moneySubtab = 'deposit';
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -828,6 +923,123 @@ async function loadGoalsTab() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// ============ MONEY TAB (USER) ============
+
+function setMoneySubtab(tab) {
+  moneySubtab = tab;
+  document.querySelectorAll('.money-subtab').forEach(b =>
+    b.classList.toggle('active', b.dataset.moneyTab === tab));
+  $('moneyDepositSection').classList.toggle('hidden', tab !== 'deposit');
+  $('moneyWithdrawSection').classList.toggle('hidden', tab !== 'withdraw');
+  if (tab === 'withdraw') $('wdAmount').value = Math.round(moneyInfo.user_balance || 0);
+}
+
+async function loadMoneyInfo() {
+  try {
+    moneyInfo = await api('/api/money/info');
+    $('depKpayPh').textContent = moneyInfo.kpay_deposit_ph || '(Admin မသတ်မှတ်ရသေးပါ)';
+    $('depKpayName').textContent = moneyInfo.kpay_deposit_name || '-';
+    $('moneySupportPhone').textContent = moneyInfo.support_phone || '(Admin မသတ်မှတ်ရသေးပါ)';
+    if (moneySubtab === 'withdraw') $('wdAmount').value = Math.round(moneyInfo.user_balance || 0);
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadMoneyHistory() {
+  try {
+    const data = await api('/api/money/my');
+    const rows = data.requests || [];
+    if (!rows.length) {
+      $('moneyHistory').innerHTML = '<div class="empty">တောင်းဆိုမှု မရှိသေးပါ</div>';
+      return;
+    }
+    $('moneyHistory').innerHTML = rows.map(r => {
+      const st = (r.status || 'PENDING').toUpperCase();
+      const typeTxt = r.type === 'DEPOSIT' ? 'ငွေထည့်' : 'ငွေထုတ်';
+      const cls = r.type === 'DEPOSIT' ? 'deposit' : 'withdraw';
+      const extra = r.type === 'DEPOSIT' && r.last5 ? ` · Receipt ${r.last5}` : '';
+      const rej = st === 'REJECTED' && r.reject_reason
+        ? `<div class="money-history-meta" style="color:#fca5a5;margin-top:4px">❗ ${r.reject_reason}</div>` : '';
+      return `
+        <div class="money-history-item ${cls}">
+          <div class="money-history-head">
+            <span>#${r.id} · ${typeTxt} · ${fmt(r.amount)} Ks</span>
+            <span class="badge ${st}">${st}</span>
+          </div>
+          <div class="money-history-meta">${r.created_at || ''}${extra}</div>
+          ${rej}
+        </div>`;
+    }).join('');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function loadMoneyTab() {
+  loadMoneyInfo();
+  loadMoneyHistory();
+  setMoneySubtab(moneySubtab);
+}
+
+async function submitDeposit() {
+  $('depErr').textContent = '';
+  const amount = parseFloat($('depAmount').value || 0);
+  const last5 = ($('depLast5').value || '').trim();
+  if (!amount || amount < (moneyInfo.deposit_min || 10000)) {
+    $('depErr').textContent = `အနည်းဆုံး ${fmt(moneyInfo.deposit_min || 10000)} ထည့်ပါ`;
+    return;
+  }
+  if (!/^\d{5}$/.test(last5)) {
+    $('depErr').textContent = 'ဂဏန်း ၅ လုံး တိတိ ဖြည့်ပါ';
+    return;
+  }
+  const btn = $('depSubmitBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/money/deposit', {
+      method: 'POST',
+      body: JSON.stringify({ amount, last5 }),
+    });
+    $('depAmount').value = '';
+    $('depLast5').value = '';
+    toast('တောင်းဆိုမှု အောင်မြင်ပါသည်။ Admin စစ်ဆေးနေပါသည်။', 'success');
+    loadMoneyHistory();
+  } catch (e) {
+    $('depErr').textContent = e.message;
+    toast(e.message, 'error');
+  } finally { btn.disabled = false; }
+}
+
+async function submitWithdraw() {
+  $('wdErr').textContent = '';
+  const ph = ($('wdPh').value || '').trim();
+  const name = ($('wdName').value || '').trim();
+  if (!ph || !name) {
+    $('wdErr').textContent = 'KPay Ph No နှင့် Account Name ဖြည့်ပါ';
+    return;
+  }
+  if (!moneyInfo.user_balance || moneyInfo.user_balance <= 0) {
+    $('wdErr').textContent = 'Balance မရှိပါ';
+    return;
+  }
+  const btn = $('wdSubmitBtn');
+  btn.disabled = true;
+  try {
+    await api('/api/money/withdraw', {
+      method: 'POST',
+      body: JSON.stringify({ kpay_ph: ph, kpay_name: name }),
+    });
+    $('wdPh').value = '';
+    $('wdName').value = '';
+    toast('တောင်းဆိုမှု အောင်မြင်ပါသည်။ Admin စစ်ဆေးနေပါသည်။', 'success');
+    // Refresh balance + info
+    currentUser = await api('/api/users/me');
+    renderUserChip();
+    loadMoneyInfo();
+    loadMoneyHistory();
+  } catch (e) {
+    $('wdErr').textContent = e.message;
+    toast(e.message, 'error');
+  } finally { btn.disabled = false; }
+}
+
 async function loadNotificationsTab() {
   await refreshNotifToggleUI();
   try {
@@ -858,6 +1070,7 @@ function switchTab(tab) {
   else if (tab === 'slips') loadMySlips();
   else if (tab === 'stmt') loadStatements();
   else if (tab === 'goals') loadGoalsTab();
+  else if (tab === 'money') loadMoneyTab();
   else if (tab === 'notifications') loadNotificationsTab();
 }
 
@@ -878,6 +1091,13 @@ function connectSSE() {
     if (currentTab === 'slips') loadMySlips();
     if (currentTab === 'stmt') loadStatements();
   });
+  sse.addEventListener('money_request_processed', async () => {
+    if (currentTab === 'money') {
+      loadMoneyInfo();
+      loadMoneyHistory();
+    }
+    try { currentUser = await api('/api/users/me'); renderUserChip(); } catch {}
+  });
   sse.onerror = () => { sse.close(); sse = null; setTimeout(connectSSE, 5000); };
 }
 
@@ -894,6 +1114,16 @@ document.addEventListener('DOMContentLoaded', () => {
     renderDock();
   };
   $('submitSlipBtn').onclick = submitSlip;
+
+  // Money subtabs
+  document.querySelectorAll('.money-subtab').forEach(b =>
+    b.onclick = () => setMoneySubtab(b.dataset.moneyTab));
+  $('depSubmitBtn').onclick = submitDeposit;
+  $('wdSubmitBtn').onclick = submitWithdraw;
+  $('depLast5').oninput = e => {
+    e.target.value = e.target.value.replace(/\D/g, '').slice(0, 5);
+  };
+
   checkSession();
 });
 </script>
