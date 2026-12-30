@@ -129,10 +129,13 @@ def _ensure_sslmode(url: str) -> str:
 class PgCursorWrapper:
     def __init__(self, cur):
         self._cur = cur
+
     def fetchone(self):
         return self._cur.fetchone()
+
     def fetchall(self):
         return self._cur.fetchall()
+
     @property
     def rowcount(self):
         return self._cur.rowcount
@@ -141,15 +144,19 @@ class PgCursorWrapper:
 class PgConnWrapper:
     def __init__(self, raw):
         self._raw = raw
+
     def execute(self, sql: str, params=()):
         sql_pg = sql.replace("?", "%s")
         cur = self._raw.cursor()
         cur.execute(sql_pg, params)
         return PgCursorWrapper(cur)
+
     def commit(self):
         self._raw.commit()
+
     def rollback(self):
         self._raw.rollback()
+
     def close(self):
         self._raw.close()
 
@@ -1058,6 +1065,7 @@ async def startup_event():
 class AdminLoginRequest(BaseModel):
     pin: str
 
+
 class LegItem(BaseModel):
     key: str
     row_id: str
@@ -1071,11 +1079,13 @@ class LegItem(BaseModel):
     away_hdp_text: Optional[str] = None
     ou_text: Optional[str] = None
 
+
 class PlaceSlipRequest(BaseModel):
     user_id: Optional[int] = None
     mode: str
     stake: float
     legs: List[LegItem]
+
 
 class CreateUserRequest(BaseModel):
     username: str
@@ -1083,25 +1093,31 @@ class CreateUserRequest(BaseModel):
     balance: float = 0.0
     note: str = ""
 
+
 class ResetUserPasswordRequest(BaseModel):
     password: str
+
 
 class UserLoginRequest(BaseModel):
     username: str
     password: str
 
+
 class AdjustBalanceRequest(BaseModel):
     delta: float
     detail: str = "Admin adjust"
+
 
 class SetBalanceRequest(BaseModel):
     balance: float
     note: Optional[str] = None
 
+
 class BulkAppendRequest(BaseModel):
     time_text: str = "22:00"
     match_date: Optional[str] = None
     bulk_text: str
+
 
 class UpdateRowRequest(BaseModel):
     time_text: Optional[str] = None
@@ -1121,41 +1137,50 @@ class UpdateRowRequest(BaseModel):
     slot_locked: Optional[int] = None
     external_fixture_id: Optional[str] = None
 
+
 class PublishBoardRequest(BaseModel):
     board_date: Optional[str] = None
     rules_text: Optional[str] = None
     slot_time: Optional[str] = None
+
 
 class SlotLockRequest(BaseModel):
     slot_time: str
     locked: bool
     announce: bool = True
 
+
 class ApiConfigRequest(BaseModel):
     football_api_url: str = ""
     football_api_key: str = ""
+
 
 class SettleSlipRequest(BaseModel):
     status: str
     legs: Optional[List[LegItem]] = None
 
+
 class NotifyRequest(BaseModel):
     title: str = "ရွှေအိုး"
     message: str
+
 
 class PushSubscriptionRequest(BaseModel):
     endpoint: str
     keys: dict
     role: Optional[str] = "user"
 
+
 class AliasRequest(BaseModel):
     api_name: str
     local_name: str
+
 
 class ImportPreviewRequest(BaseModel):
     board_type: str = "MIX"
     date: Optional[str] = None
     league_id: Optional[str] = None
+
 
 class ImportSelectedRequest(BaseModel):
     board_type: str = "MIX"
@@ -1646,7 +1671,6 @@ async def api_place_slip(payload: PlaceSlipRequest, request: Request):
 
 @app.get("/api/slips")
 def api_get_slips(request: Request, user_id: Optional[int] = Query(default=None)):
-    # [FIX #3] Admin request ဖြစ်ပါက User cookie ရှိနေသော်လည်း slip အားလုံးကို ပြန်ပေးမည်
     is_admin = _is_admin_request(request)
     if is_admin:
         uid = int(user_id) if user_id is not None else None
@@ -1678,7 +1702,6 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
     with get_conn() as conn:
         cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings").fetchall()}
         boards = conn.execute("SELECT board_type, board_date FROM boards").fetchall()
-        # [FIX #1] board_rows ထဲရှိ DISTINCT match_date များအားလုံးကိုပါ ဆွဲယူမည်
         row_dates = conn.execute(
             "SELECT DISTINCT match_date FROM board_rows WHERE match_date IS NOT NULL AND match_date <> ''"
         ).fetchall()
@@ -1706,14 +1729,28 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
 
     raw_fixtures = []
     seen_fx_ids = set()
+    skipped_dates = []
+    last_error = None
+
     for d in dates_to_fetch:
-        batch = await _fetch_api_fixtures(api_url, api_key, date=d)
-        for fx in batch:
-            nf = normalize_fixture(fx)
-            key = nf["id"] or f"{nf['home']}|{nf['away']}|{nf['date']}"
-            if key not in seen_fx_ids:
-                seen_fx_ids.add(key)
-                raw_fixtures.append(fx)
+        try:
+            batch = await _fetch_api_fixtures(api_url, api_key, date=d)
+            for fx in batch:
+                nf = normalize_fixture(fx)
+                key = nf["id"] or f"{nf['home']}|{nf['away']}|{nf['date']}"
+                if key not in seen_fx_ids:
+                    seen_fx_ids.add(key)
+                    raw_fixtures.append(fx)
+        except HTTPException as e:
+            err_txt = str(e.detail or "")
+            if "Free plans do not have access to this date" in err_txt or e.status_code in (400, 403):
+                skipped_dates.append({"date": d, "reason": err_txt})
+                last_error = e
+                continue
+            raise
+
+    if not raw_fixtures and last_error and len(skipped_dates) == len(dates_to_fetch):
+        raise last_error
 
     updated, settled_total, skipped_no_score = 0, 0, 0
     with get_conn() as conn:
@@ -1773,6 +1810,7 @@ async def api_sync_scores(date: Optional[str] = Query(default=None), _: None = D
         "fetched": len(raw_fixtures),
         "skipped_no_score": skipped_no_score,
         "dates": dates_to_fetch,
+        "skipped_dates": skipped_dates,
     }
 
 
