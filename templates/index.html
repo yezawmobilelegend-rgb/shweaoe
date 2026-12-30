@@ -66,12 +66,16 @@ header {
 .user-chip .u-name { font-size:11px; color:#a7f3d0; }
 .user-chip .u-bal { font-size:13px; font-weight:700; color:#fde68a; }
 
+/* FIX: Tab overlap → flex:0 0 auto + horizontal scroll */
 .tabs {
   display:flex; background:var(--card); border-bottom:1px solid var(--border);
   position:sticky; top:57px; z-index:90; overflow-x:auto;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:none;
 }
+.tabs::-webkit-scrollbar { display:none; }
 .tab {
-  flex:1; min-width:74px; padding:11px 6px; background:transparent; color:var(--muted);
+  flex:0 0 auto; padding:11px 14px; background:transparent; color:var(--muted);
   border-radius:0; border-bottom:2px solid transparent; font-weight:500;
   white-space:nowrap; font-size:13px;
 }
@@ -80,6 +84,33 @@ header {
 main { padding:12px; padding-bottom:150px; }
 .panel { display:none; }
 .panel.active { display:block; }
+
+/* NEW: Disclaimer Box */
+.disclaimer-box {
+  background:linear-gradient(135deg, rgba(245,158,11,.15), rgba(16,185,129,.13));
+  border:1px solid rgba(245,158,11,.45);
+  border-radius:12px;
+  padding:12px 14px;
+  margin-bottom:12px;
+  font-size:12px;
+  line-height:1.65;
+  color:#fde68a;
+  text-align:center;
+  box-shadow:0 4px 18px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.06);
+  position:relative;
+  overflow:hidden;
+}
+.disclaimer-box::before {
+  content:"";
+  position:absolute; top:0; left:0; right:0; height:2px;
+  background:linear-gradient(90deg, var(--gold), var(--green), var(--gold));
+}
+.disclaimer-box .disc-icon {
+  display:block; font-size:15px; margin-bottom:3px;
+}
+.disclaimer-box .disc-text {
+  display:block; font-weight:600; letter-spacing:.1px;
+}
 
 .rules-box {
   background:var(--card); border-left:3px solid var(--gold);
@@ -289,12 +320,20 @@ input:checked + .slider:before { transform:translateX(24px); }
 
   <main>
     <section id="tab-mix" class="panel active">
+      <div class="disclaimer-box">
+        <span class="disc-icon">🛡️</span>
+        <span class="disc-text">ရွှေအိုး Football Betting App သည် လောင်းကစားကြောင့် စီးပွားပျက်နိုင်သည့် အန္တရာယ်မရှိ‌သော ခြေနိုင်လက်နိုင် ဆော့ကစားလိုသည့် လူကြီးမင်းများအတွက် ရည်ရွယ်တည်ထောင်ထားခြင်းဖြစ်ပါသည်</span>
+      </div>
       <div id="mixRules" class="rules-box"></div>
       <div id="mixDateBanner" class="board-date-banner hidden"></div>
       <div id="mixRows"></div>
     </section>
 
     <section id="tab-bd" class="panel">
+      <div class="disclaimer-box">
+        <span class="disc-icon">🛡️</span>
+        <span class="disc-text">ရွှေအိုး Football Betting App သည် လောင်းကစားကြောင့် စီးပွားပျက်နိုင်သည့် အန္တရာယ်မရှိ‌သော ခြေနိုင်လက်နိုင် ဆော့ကစားလိုသည့် လူကြီးမင်းများအတွက် ရည်ရွယ်တည်ထောင်ထားခြင်းဖြစ်ပါသည်</span>
+      </div>
       <div id="bdRules" class="rules-box"></div>
       <div id="bdDateBanner" class="board-date-banner hidden"></div>
       <div id="bdRows"></div>
