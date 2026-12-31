@@ -1167,6 +1167,7 @@ class MoneyDepositCompatRequest(BaseModel):
 class MoneyWithdrawCompatRequest(BaseModel):
     kpay_ph: str
     kpay_name: str
+    amount: Optional[float] = None
 
 
 class MoneyRejectCompatRequest(BaseModel):
@@ -1517,6 +1518,16 @@ async def api_money_withdraw(payload: MoneyWithdrawCompatRequest, request: Reque
         avail = bal - pending_wd
         if avail <= 0:
             raise HTTPException(status_code=400, detail="ထုတ်ယူရန် Balance မရှိပါ")
+
+        if payload.amount is None:
+            wd_amount = avail
+        else:
+            wd_amount = float(payload.amount)
+            if wd_amount < MIN_MONEY_TXN or wd_amount > MAX_MONEY_TXN:
+                raise HTTPException(status_code=400, detail=f"ပမာဏ {MIN_MONEY_TXN:,.0f} မှ {MAX_MONEY_TXN:,.0f} ကျပ်အတွင်း ထည့်ပါ။")
+            if wd_amount > avail:
+                raise HTTPException(status_code=400, detail=f"ထုတ်ယူနိုင်သော လက်ကျန်ငွေ ({avail:,.0f} Ks) ထက် ပိုထုတ်၍ မရပါ။")
+
         cur = conn.execute(
             """
             INSERT INTO money_requests
@@ -1524,17 +1535,17 @@ async def api_money_withdraw(payload: MoneyWithdrawCompatRequest, request: Reque
             VALUES (?, 'WITHDRAW', ?, 'KPay', ?, ?, ?, ?, 'PENDING', ?)
             RETURNING id
             """,
-            (uid, avail, kpay_ph, kpay_name, kpay_ph, kpay_name, now_str()),
+            (uid, wd_amount, kpay_ph, kpay_name, kpay_ph, kpay_name, now_str()),
         )
         req_id = int(cur.fetchone()["id"])
         title = "ငွေထုတ်တောင်းဆိုမှု"
-        msg = f"#{req_id} · {user['username']} · {avail:,.0f} Ks"
+        msg = f"#{req_id} · {user['username']} · {wd_amount:,.0f} Ks"
         add_notification(conn, "MONEY_REQ", title, msg, user_id=None, is_admin=1)
 
     await broadcast_event("money_updated", {"request_id": req_id, "user_id": uid, "req_type": "WITHDRAW"})
     await broadcast_event("money_request_alert", {"title": title, "message": msg, "request_id": req_id})
     await broadcast_push(title, msg, target="admin", url="/admin")
-    return {"ok": True, "request_id": req_id, "amount": avail}
+    return {"ok": True, "request_id": req_id, "amount": wd_amount}
 
 
 # ---------------- Money Feature: Extra User Routes ----------------
