@@ -66,7 +66,6 @@ header {
 .user-chip .u-name { font-size:11px; color:#a7f3d0; }
 .user-chip .u-bal { font-size:13px; font-weight:700; color:#fde68a; }
 
-/* FIX: Tab overlap → flex:0 0 auto + horizontal scroll */
 .tabs {
   display:flex; background:var(--card); border-bottom:1px solid var(--border);
   position:sticky; top:57px; z-index:90; overflow-x:auto;
@@ -85,7 +84,6 @@ main { padding:12px; padding-bottom:150px; }
 .panel { display:none; }
 .panel.active { display:block; }
 
-/* NEW: Disclaimer Box */
 .disclaimer-box {
   background:linear-gradient(135deg, rgba(245,158,11,.15), rgba(16,185,129,.13));
   border:1px solid rgba(245,158,11,.45);
@@ -216,7 +214,6 @@ input:checked + .slider:before { transform:translateX(24px); }
 .notif-item-time { font-size:11px; color:var(--muted); }
 .notif-item-msg { font-size:13px; color:var(--text); }
 
-/* --- MONEY TAB --- */
 .money-subtabs { display:flex; gap:8px; margin-bottom:12px; }
 .money-subtab {
   flex:1; background:var(--card2); border:1px solid var(--border);
@@ -383,9 +380,9 @@ input:checked + .slider:before { transform:translateX(24px); }
           <input id="wdPh" placeholder="09xxxxxxxxx">
           <label>Account Name</label>
           <input id="wdName" placeholder="Account name">
-          <label>ထုတ်ယူမည့် ငွေပမာဏ</label>
-          <input id="wdAmount" type="number" readonly>
-          <div class="money-hint">Balance ရှိသမျှ အကုန် ထုတ်ယူပါမည်။ ပိုမထုတ်နိုင်ပါ။</div>
+          <label>ထုတ်ယူမည့် ငွေပမာဏ (MMK)</label>
+          <input id="wdAmount" type="number" inputmode="numeric" min="1000" step="100" placeholder="ထုတ်ယူလိုသော ငွေပမာဏ ရိုက်ထည့်ပါ">
+          <div class="money-hint" id="wdAvailHint">ထုတ်ယူနိုင်သော လက်ကျန်ငွေ: 0 Ks</div>
           <div id="wdErr" class="money-err"></div>
           <button id="wdSubmitBtn" class="primary">အတည်ပြုရန်</button>
         </div>
@@ -436,6 +433,7 @@ const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 
 
 const MAX_MIX_STAKE = 100000;
 const MAX_BD_STAKE = 500000;
+const MIN_WD_AMOUNT = 1000;
 const MSG_CLOSED = 'ပိတ်ချိန်ကျော်လွန်၍ တင်မရတော့ပါ';
 const MSG_MAX_BD = 'အများဆုံး ထိုးကြေး 500000 ထိသာရပါသည်';
 const NOTIF_OPT_KEY = 'shweaoe_user_notif_enabled';
@@ -445,7 +443,15 @@ let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
 let swRegistration = null;
-let moneyInfo = { kpay_deposit_ph: '', kpay_deposit_name: '', support_phone: '', deposit_min: 10000, user_balance: 0 };
+let moneyInfo = {
+  kpay_deposit_ph: '',
+  kpay_deposit_name: '',
+  support_phone: '',
+  deposit_min: 10000,
+  user_balance: 0,
+  available_balance: 0,
+  locked_withdraw: 0,
+};
 let moneySubtab = 'deposit';
 
 function toast(msg, kind = 'info') {
@@ -964,13 +970,35 @@ async function loadGoalsTab() {
 
 // ============ MONEY TAB (USER) ============
 
+function getAvailableWithdrawBalance() {
+  const avail = Number(moneyInfo.available_balance);
+  if (Number.isFinite(avail) && avail >= 0) return avail;
+  const bal = Number(moneyInfo.user_balance || 0);
+  const locked = Number(moneyInfo.locked_withdraw || 0);
+  return Math.max(0, bal - locked);
+}
+
+function updateWithdrawHint() {
+  const avail = getAvailableWithdrawBalance();
+  const locked = Number(moneyInfo.locked_withdraw || 0);
+  const lockedTxt = locked > 0 ? ` (Pending ထုတ်ယူမှု ${fmt(locked)} Ks ဖယ်ပြီး)` : '';
+  $('wdAvailHint').textContent = `ထုတ်ယူနိုင်သော လက်ကျန်ငွေ: ${fmt(avail)} Ks${lockedTxt}`;
+  $('wdAmount').max = Math.floor(avail);
+}
+
 function setMoneySubtab(tab) {
   moneySubtab = tab;
   document.querySelectorAll('.money-subtab').forEach(b =>
     b.classList.toggle('active', b.dataset.moneyTab === tab));
   $('moneyDepositSection').classList.toggle('hidden', tab !== 'deposit');
   $('moneyWithdrawSection').classList.toggle('hidden', tab !== 'withdraw');
-  if (tab === 'withdraw') $('wdAmount').value = Math.round(moneyInfo.user_balance || 0);
+  if (tab === 'withdraw') {
+    updateWithdrawHint();
+    if (!$('wdAmount').value) {
+      const avail = Math.floor(getAvailableWithdrawBalance());
+      if (avail > 0) $('wdAmount').value = avail;
+    }
+  }
 }
 
 async function loadMoneyInfo() {
@@ -979,7 +1007,7 @@ async function loadMoneyInfo() {
     $('depKpayPh').textContent = moneyInfo.kpay_deposit_ph || '(Admin မသတ်မှတ်ရသေးပါ)';
     $('depKpayName').textContent = moneyInfo.kpay_deposit_name || '-';
     $('moneySupportPhone').textContent = moneyInfo.support_phone || '(Admin မသတ်မှတ်ရသေးပါ)';
-    if (moneySubtab === 'withdraw') $('wdAmount').value = Math.round(moneyInfo.user_balance || 0);
+    updateWithdrawHint();
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -1050,28 +1078,40 @@ async function submitWithdraw() {
   $('wdErr').textContent = '';
   const ph = ($('wdPh').value || '').trim();
   const name = ($('wdName').value || '').trim();
+  const amount = parseFloat($('wdAmount').value || 0);
+  const avail = getAvailableWithdrawBalance();
+
   if (!ph || !name) {
     $('wdErr').textContent = 'KPay Ph No နှင့် Account Name ဖြည့်ပါ';
     return;
   }
-  if (!moneyInfo.user_balance || moneyInfo.user_balance <= 0) {
-    $('wdErr').textContent = 'Balance မရှိပါ';
+  if (avail <= 0) {
+    $('wdErr').textContent = 'ထုတ်ယူရန် Balance မရှိပါ';
     return;
   }
+  if (!Number.isFinite(amount) || amount < MIN_WD_AMOUNT) {
+    $('wdErr').textContent = `အနည်းဆုံး ${fmt(MIN_WD_AMOUNT)} Ks ရိုက်ထည့်ပါ`;
+    return;
+  }
+  if (amount > avail) {
+    $('wdErr').textContent = `လက်ကျန်ငွေ (${fmt(avail)} Ks) ထက် ပိုထုတ်၍ မရပါ`;
+    return;
+  }
+
   const btn = $('wdSubmitBtn');
   btn.disabled = true;
   try {
     await api('/api/money/withdraw', {
       method: 'POST',
-      body: JSON.stringify({ kpay_ph: ph, kpay_name: name }),
+      body: JSON.stringify({ kpay_ph: ph, kpay_name: name, amount }),
     });
     $('wdPh').value = '';
     $('wdName').value = '';
+    $('wdAmount').value = '';
     toast('တောင်းဆိုမှု အောင်မြင်ပါသည်။ Admin စစ်ဆေးနေပါသည်။', 'success');
-    // Refresh balance + info
     currentUser = await api('/api/users/me');
     renderUserChip();
-    loadMoneyInfo();
+    await loadMoneyInfo();
     loadMoneyHistory();
   } catch (e) {
     $('wdErr').textContent = e.message;
@@ -1132,7 +1172,7 @@ function connectSSE() {
   });
   sse.addEventListener('money_request_processed', async () => {
     if (currentTab === 'money') {
-      loadMoneyInfo();
+      await loadMoneyInfo();
       loadMoneyHistory();
     }
     try { currentUser = await api('/api/users/me'); renderUserChip(); } catch {}
@@ -1154,7 +1194,6 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   $('submitSlipBtn').onclick = submitSlip;
 
-  // Money subtabs
   document.querySelectorAll('.money-subtab').forEach(b =>
     b.onclick = () => setMoneySubtab(b.dataset.moneyTab));
   $('depSubmitBtn').onclick = submitDeposit;
