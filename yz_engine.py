@@ -3,6 +3,7 @@ YZ Engine — 555 Percentage Settlement System
 
 Rules:
 - Format: [whole][+/-][percent] — e.g. 1-30, 1+20, -60, 3+90
+- 90' FT-Only Rule: Only regular-time 90' FT scores are used for settlement (no Extra Time 30', no Penalties).
 - HDP: diff = (home - away) - line
     * diff > 0 → HOME WIN, AWAY LOSE (full)
     * diff < 0 → HOME LOSE, AWAY WIN (full)
@@ -11,11 +12,13 @@ Rules:
         - sign '-' → HOME loses p%, AWAY gets p%
 - OU: diff = (home + away) - line (same logic for OVER/UNDER)
 - MIX settlement:
+    * Only auto-settles when ALL legs in the slip are FT (is_finished == 1 and scores present).
     * Stake is already deducted when placing slip
     * subtotal = stake × leg multipliers
     * tax = subtotal × YZM_TAX_RATE (18% tax on full formula amount)
     * net = subtotal - tax (credited to user balance)
 - BD settlement:
+    * Auto-settles immediately as soon as the match reaches FT.
     * Stake is already deducted when placing slip
     * WIN: profit = stake; tax = profit × BD_TAX_RATE (5%); net = stake + (profit - tax)
     * WIN_PCT p%: profit = stake × p%; tax = profit × BD_TAX_RATE (5%); net = stake + (profit - tax)
@@ -27,6 +30,9 @@ Rules:
 import json
 import re
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
+MMT_TZ = ZoneInfo("Asia/Yangon")
 
 # ============================================================
 # YZ CONFIG
@@ -44,7 +50,7 @@ YZ_MIX_TAX_ON_GROSS = True
 # YZ HELPERS
 # ============================================================
 def _yz_now() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(MMT_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _yz_record_ledger(conn, user_id: int, entry_type: str, amount: float, detail: str):
@@ -175,7 +181,7 @@ def yz_evaluate_ou(pick: str, home_score: int, away_score: int, line_text: str) 
 
 
 def yz_evaluate_leg(leg: dict, row: dict) -> tuple:
-    """Return (outcome, percent) for a leg against a board row"""
+    """Return (outcome, percent) for a leg against a board row (90' FT score only)."""
     if not row:
         return "PENDING", 0.0
     if int(row.get("is_finished") or 0) != 1:
@@ -218,14 +224,6 @@ def yz_evaluate_leg(leg: dict, row: dict) -> tuple:
 # YZ PAYOUT CALCULATIONS
 # ============================================================
 def yz_calc_bd_payout(stake: float, odds: float = DEFAULT_BD_ODDS, outcome: str = "WIN", pct: float = 0.0) -> dict:
-    """
-    Calculate BD payout using Myanmar manual odds (no decimal 1.9/1.95 odds):
-    - WIN: 100% profit on stake, 5% tax on profit, net = stake + (profit - tax)
-    - WIN_PCT / PLUS_PCT: profit = stake * pct%, 5% tax on profit
-    - LOSE_PCT / MINUS_PCT: refund = stake * (1 - pct%), tax = 0
-    - DRAW: stake refund, tax = 0
-    - LOSE: 0
-    """
     stake = float(stake)
     outcome = (outcome or "").upper()
     pct = float(pct or 0.0)
@@ -291,7 +289,6 @@ def yz_calc_bd_payout(stake: float, odds: float = DEFAULT_BD_ODDS, outcome: str 
 
 
 def yz_calc_mix_leg_multiplier(leg: dict) -> float:
-    """Return multiplier for a MIX leg (2.0 for WIN, 1.0 for DRAW, etc.)"""
     outcome = (leg.get("outcome") or "PENDING").upper()
     pct = float(leg.get("pct") or 0.0)
 
@@ -309,10 +306,6 @@ def yz_calc_mix_leg_multiplier(leg: dict) -> float:
 
 
 def yz_calc_mix_payout(stake: float, legs: list) -> dict:
-    """
-    Return {broken, subtotal, profit, tax, net, below_stake} for MIX slip.
-    YZM rule: deduct YZM_TAX_RATE (18%) from the full formula subtotal.
-    """
     stake = float(stake)
     if stake <= 0 or not legs:
         return {
@@ -363,7 +356,7 @@ def yz_calc_mix_payout(stake: float, legs: list) -> dict:
 # YZ SETTLEMENT
 # ============================================================
 def yz_settle_row_slips(conn, row_id: int) -> int:
-    """Settle all PENDING slips affected by a finished board row."""
+    """Settle all PENDING slips affected by a finished (90' FT) board row."""
     row = conn.execute("SELECT * FROM board_rows WHERE id = ?", (row_id,)).fetchone()
     if not row:
         return 0
@@ -498,6 +491,7 @@ def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, le
 
 
 def _yz_settle_mix(conn, slip: dict, slip_id: int, user_id: int, stake: float, legs: list, row: dict) -> bool:
+    """Only settle a MIX slip once ALL legs in the slip have reached 90' FT."""
     row_map = {}
     for l in legs:
         rid = int(l.get("row_id") or 0)
@@ -516,7 +510,7 @@ def _yz_settle_mix(conn, slip: dict, slip_id: int, user_id: int, stake: float, l
             or r.get("away_score") is None
         ):
             all_finished = False
-            break
+            continue
         outcome, pct = yz_evaluate_leg(l, r)
         l["outcome"] = outcome
         l["pct"] = pct
