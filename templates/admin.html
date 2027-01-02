@@ -62,6 +62,7 @@ th { background:var(--card2); color:var(--gold); }
 .money-tabs { display:flex; gap:6px; margin-bottom:10px; }
 .money-tab { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:7px 14px; border-radius:7px; font-weight:600; }
 .money-tab.active { background:var(--gold); color:#000; border-color:var(--gold); }
+.league-group-row td { background:rgba(59,130,246,.14); color:#93c5fd; font-weight:700; }
 </style>
 </head>
 <body>
@@ -206,7 +207,7 @@ th { background:var(--card2); color:var(--gold); }
           <table><thead><tr><th>Local</th><th>API</th><th>Del</th></tr></thead><tbody id="aliasesTbody"></tbody></table>
         </div>
         <div class="card">
-          <h3 style="color:var(--gold);margin-bottom:8px">API Team Names Inspector</h3>
+          <h3 style="color:var(--gold);margin-bottom:8px">API Team Names Inspector (League A–Z)</h3>
           <table><thead><tr><th>API Name</th><th>Alias</th><th>Status</th></tr></thead><tbody id="apiTeamsTbody"></tbody></table>
         </div>
       </div>
@@ -450,11 +451,14 @@ async function previewImport() {
   try {
     const res = await api('/api/admin/import-preview', { method:'POST', body:JSON.stringify({ board_type: bt, date, league_id }) });
     previewFixtures = res.fixtures || [];
-    $('impStatus').textContent = `Found ${res.count} fixtures (${res.date} + next day early MMT)`;
-    $('impLeaguesList').innerHTML = (res.leagues || []).map(lg => `
+    const sortedLeagues = [...(res.leagues || [])].sort((a, b) =>
+      String(a.league_label || '').localeCompare(String(b.league_label || ''), 'en', { sensitivity: 'base' })
+    );
+    $('impStatus').textContent = `Found ${res.count} fixtures (${res.date} + next day early MMT) · Leagues sorted A–Z (Deselected by default)`;
+    $('impLeaguesList').innerHTML = sortedLeagues.map((lg, idx) => `
       <div class="league-card">
-        <div class="league-head"><span>${lg.index}. ${lg.league_label} (${lg.count})</span><button class="ghost" onclick="toggleLeague('${lg.league_label.replace(/'/g,"\\'")}')">Toggle All</button></div>
-        ${lg.matches.map(m => `<div class="fx-row"><label><input type="checkbox" class="fx-chk" data-id="${m.id}" ${m.already_imported ? '' : 'checked'}><span><b>${m.time}</b>${m.is_next_day ? `<span class="date-badge">${m.date_badge}</span>` : ''} · ${m.home_local} vs ${m.away_local}</span></label><span class="${m.already_imported ? 'alias-warn' : 'alias-ok'}">${m.already_imported ? 'Imported' : 'New'}</span></div>`).join('')}
+        <div class="league-head"><span>${idx + 1}. ${lg.league_label} (${lg.count})</span><button class="ghost" onclick="toggleLeague('${lg.league_label.replace(/'/g,"\\'")}')">Toggle All</button></div>
+        ${lg.matches.map(m => `<div class="fx-row"><label><input type="checkbox" class="fx-chk" data-id="${m.id}"><span><b>${m.time}</b>${m.is_next_day ? `<span class="date-badge">${m.date_badge}</span>` : ''} · ${m.home_local} vs ${m.away_local}</span></label><span class="${m.already_imported ? 'alias-warn' : 'alias-ok'}">${m.already_imported ? 'Imported' : 'New'}</span></div>`).join('')}
       </div>`).join('') || '<div style="color:var(--muted)">No fixtures</div>';
   } catch (e) { $('impStatus').textContent = e.message; toast(e.message, 'error'); }
 }
@@ -482,7 +486,18 @@ async function loadApiTeams() {
   const date = $('impDate').value, league_id = $('impLeagueId').value.trim();
   const q = new URLSearchParams(); if (date) q.set('date', date); if (league_id) q.set('league_id', league_id);
   const res = await api('/api/admin/api-team-names?' + q.toString());
-  $('apiTeamsTbody').innerHTML = (res.unique_teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
+  const leagues = [...(res.leagues || [])].sort((a, b) =>
+    String(a.league_label || '').localeCompare(String(b.league_label || ''), 'en', { sensitivity: 'base' })
+  );
+  if (leagues.length) {
+    $('apiTeamsTbody').innerHTML = leagues.map((lg, idx) => {
+      const header = `<tr class="league-group-row"><td colspan="3">${idx + 1}. ${lg.league_label} (${lg.count})</td></tr>`;
+      const rows = (lg.teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
+      return header + rows;
+    }).join('');
+  } else {
+    $('apiTeamsTbody').innerHTML = (res.unique_teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
+  }
 }
 
 async function loadAliases() {
