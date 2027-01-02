@@ -306,7 +306,7 @@ function updateDraftNotice(bt) {
   notice.classList.toggle('hidden', !hasDraft);
   if (hasDraft) {
     $('draftNoticeText').textContent = pendingServerBoardSync
-      ? 'Server မှ update ရောက်ထားသော်လည်း Save မလုပ်ရသေးသော ကြေး draft များ ရှိနေပါသည် (Reload Server နှိပ်မှ အသစ်ယူမည်)။'
+      ? 'Server မှ update ရောက်ထားသော်လည်း Save မလုပ်ရသေးသော ကြေး draft များ ရှိနေပါသည် (Draft များကို ထိန်းသိမ်းထားပါသည်)။'
       : 'Save မလုပ်ရသေးသော ကြေး draft များ သိမ်းထားပါသည် (Auto-sync ကြောင့် မပျက်အောင် ထိန်းထားပါသည်)။';
   }
 }
