@@ -30,7 +30,7 @@ main { padding:14px; max-width:1280px; margin:0 auto; }
 .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
 table { width:100%; border-collapse:collapse; font-size:12px; }
-th, td { border:1px solid var(--border); padding:6px 8px; text-align:left; }
+th, td { border:1px solid var(--border); padding:6px 8px; text-align:left; vertical-align:middle; }
 th { background:var(--card2); color:var(--gold); }
 .badge { padding:2px 7px; border-radius:5px; font-size:11px; font-weight:700; }
 .badge.PENDING { background:#374151; color:#fbbf24; }
@@ -39,7 +39,8 @@ th { background:var(--card2); color:var(--gold); }
 .badge.LOSE_PCT { background:#78350f; color:#fcd34d; }
 .badge.DRAW { background:#1e3a8a; color:#93c5fd; }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-@media (max-width:800px) { .grid2 { grid-template-columns:1fr; } }
+.grid-api { display:grid; grid-template-columns:360px 1fr; gap:12px; }
+@media (max-width:920px) { .grid2, .grid-api { grid-template-columns:1fr; } }
 .login-box { max-width:360px; margin:80px auto; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px; display:flex; flex-direction:column; gap:10px; text-align:center; }
 .login-box img { width:64px; height:64px; border-radius:14px; object-fit:cover; margin:0 auto; border:2px solid var(--gold); }
 .toast { position:fixed; top:64px; right:16px; background:#1f2937; color:#fff; padding:10px 16px; border-radius:8px; z-index:2000; border-left:4px solid var(--green); max-width:380px; }
@@ -57,12 +58,16 @@ th { background:var(--card2); color:var(--gold); }
 .fx-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px; border-top:1px dashed var(--border); font-size:12px; }
 .fx-row label { display:flex; align-items:center; gap:6px; cursor:pointer; flex:1; }
 .date-badge { display:inline-block; font-size:10px; font-weight:700; background:rgba(59,130,246,.2); color:#93c5fd; border:1px solid rgba(59,130,246,.5); border-radius:4px; padding:1px 5px; margin-left:4px; }
-.alias-ok { color:#34d399; font-size:11px; }
-.alias-warn { color:#fbbf24; font-size:11px; }
+.alias-ok { color:#34d399; font-size:11px; font-weight:600; }
+.alias-warn { color:#fbbf24; font-size:11px; font-weight:600; }
 .money-tabs { display:flex; gap:6px; margin-bottom:10px; }
 .money-tab { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:7px 14px; border-radius:7px; font-weight:600; }
 .money-tab.active { background:var(--gold); color:#000; border-color:var(--gold); }
 .league-group-row td { background:rgba(59,130,246,.14); color:#93c5fd; font-weight:700; }
+.inline-alias-wrap { display:flex; gap:6px; align-items:center; }
+.inline-alias-input { width:100%; min-width:130px; padding:5px 8px; font-size:12px; }
+.inline-save-btn { padding:5px 10px; font-size:11px; white-space:nowrap; }
+.inline-save-btn.saved { background:#059669; color:#fff; }
 </style>
 </head>
 <body>
@@ -196,19 +201,29 @@ th { background:var(--card2); color:var(--gold); }
         <div id="impStatus" style="color:var(--muted);font-size:12px;margin-bottom:8px"></div>
         <div id="impLeaguesList"></div>
       </div>
-      <div class="grid2">
+
+      <div class="grid-api">
         <div class="card">
           <h3 style="color:var(--gold);margin-bottom:8px">Team Aliases (Local ↔ API)</h3>
           <div class="row">
-            <input id="aliasLocal" placeholder="Local name (ဇယားထဲက)">
-            <input id="aliasApi" placeholder="API name (English)">
+            <input id="aliasLocal" placeholder="Local name (ဇယားထဲက)" style="flex:1">
+            <input id="aliasApi" placeholder="API name (English)" style="flex:1">
             <button id="addAliasBtn" class="primary">Save</button>
           </div>
           <table><thead><tr><th>Local</th><th>API</th><th>Del</th></tr></thead><tbody id="aliasesTbody"></tbody></table>
         </div>
+
         <div class="card">
-          <h3 style="color:var(--gold);margin-bottom:8px">API Team Names Inspector (League A–Z)</h3>
-          <table><thead><tr><th>API Name</th><th>Alias</th><th>Status</th></tr></thead><tbody id="apiTeamsTbody"></tbody></table>
+          <div class="row" style="justify-content:space-between">
+            <h3 style="color:var(--gold)">API Team Names Inspector (League A–Z · Inline Edit)</h3>
+            <input id="apiTeamFilter" placeholder="Search team or league..." style="width:220px">
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th style="width:32%">API Name</th><th style="width:48%">Local Name (Change &amp; Save)</th><th style="width:20%">Status</th></tr></thead>
+              <tbody id="apiTeamsTbody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -248,6 +263,11 @@ let currentAdminTab = 'users';
 let currentSummaryMode = 'daily';
 let currentMoneyTab = 'in';
 let previewFixtures = [];
+let loadedApiLeagues = [];
+
+function escAttr(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
@@ -323,7 +343,7 @@ async function loadUsers() {
   const users = await api('/api/users');
   $('usersTbody').innerHTML = users.map(u => `
     <tr>
-      <td>${u.id}</td><td><b>${u.username}</b></td><td>${fmt(u.balance)}</td><td>${u.note || ''}</td>
+      <td>${u.id}</td><td><b>${escAttr(u.username)}</b></td><td>${fmt(u.balance)}</td><td>${escAttr(u.note || '')}</td>
       <td><input id="adj_${u.id}" type="number" style="width:85px" placeholder="+/-"> <button class="primary" onclick="adjBal(${u.id})">Apply</button></td>
       <td><input id="set_${u.id}" type="number" style="width:90px" value="${u.balance}"> <button class="gold" onclick="setBal(${u.id})">Set</button></td>
       <td><input id="pw_${u.id}" type="password" style="width:80px" placeholder="new"> <button class="ghost" onclick="resetPw(${u.id})">Reset</button></td>
@@ -343,17 +363,17 @@ async function loadBoardEditor() {
   $('boardRowsTbody').innerHTML = (data.rows || []).map(r => `
     <tr>
       <td>${r.id}</td>
-      <td><input id="t_${r.id}" value="${r.time_text || ''}" style="width:58px"></td>
-      <td><input id="md_${r.id}" type="date" value="${r.match_date || ''}" style="width:118px"></td>
-      <td><input id="hdp_${r.id}" value="${r.hdp_text || '-'}" style="width:62px"></td>
-      <td><input id="h_${r.id}" value="${r.home || ''}" style="width:95px"></td>
-      <td><input id="a_${r.id}" value="${r.away || ''}" style="width:95px"></td>
-      <td><input id="ahdp_${r.id}" value="${r.away_hdp_text || '-'}" style="width:62px"></td>
-      <td><input id="ou_${r.id}" value="${r.ou_text || '-'}" style="width:62px"></td>
+      <td><input id="t_${r.id}" value="${escAttr(r.time_text || '')}" style="width:58px"></td>
+      <td><input id="md_${r.id}" type="date" value="${escAttr(r.match_date || '')}" style="width:118px"></td>
+      <td><input id="hdp_${r.id}" value="${escAttr(r.hdp_text || '-')}" style="width:62px"></td>
+      <td><input id="h_${r.id}" value="${escAttr(r.home || '')}" style="width:95px"></td>
+      <td><input id="a_${r.id}" value="${escAttr(r.away || '')}" style="width:95px"></td>
+      <td><input id="ahdp_${r.id}" value="${escAttr(r.away_hdp_text || '-')}" style="width:62px"></td>
+      <td><input id="ou_${r.id}" value="${escAttr(r.ou_text || '-')}" style="width:62px"></td>
       <td><input id="hs_${r.id}" value="${r.home_score ?? ''}" style="width:36px">-<input id="as_${r.id}" value="${r.away_score ?? ''}" style="width:36px"></td>
       <td><input id="ft_${r.id}" type="checkbox" ${r.is_finished ? 'checked' : ''}></td>
       <td><input id="lk_${r.id}" type="checkbox" ${r.slot_locked ? 'checked' : ''}></td>
-      <td><input id="ext_${r.id}" value="${r.external_fixture_id || ''}" style="width:65px"></td>
+      <td><input id="ext_${r.id}" value="${escAttr(r.external_fixture_id || '')}" style="width:65px"></td>
       <td><button class="primary" onclick="saveRow(${r.id})">Save</button></td>
       <td><button class="danger" onclick="delRow(${r.id})">X</button></td>
     </tr>`).join('');
@@ -381,7 +401,7 @@ async function loadSettle() {
   $('settleList').innerHTML = slips.map(s => `
     <div class="card">
       <div class="row" style="justify-content:space-between">
-        <div><b>#${s.id} · ${s.username} · ${s.slip_type}</b> · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} <span class="badge ${s.status}">${s.status}</span></div>
+        <div><b>#${s.id} · ${escAttr(s.username)} · ${s.slip_type}</b> · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} <span class="badge ${s.status}">${s.status}</span></div>
         <div class="row" style="margin:0">
           <button class="primary" onclick="settleSlip(${s.id},'WIN')">WIN</button>
           <button class="danger" onclick="settleSlip(${s.id},'LOSE')">LOSE</button>
@@ -389,7 +409,7 @@ async function loadSettle() {
           <button class="ghost" onclick="settleSlip(${s.id},'PENDING')">PENDING</button>
         </div>
       </div>
-      ${(s.legs||[]).map(l => `<div style="font-size:12px;color:var(--muted)">• ${l.label} (${l.outcome||'PENDING'})</div>`).join('')}
+      ${(s.legs||[]).map(l => `<div style="font-size:12px;color:var(--muted)">• ${escAttr(l.label)} (${l.outcome||'PENDING'})</div>`).join('')}
     </div>`).join('');
 }
 window.settleSlip = async (id, status) => { await api(`/api/slips/${id}/settle`, { method:'POST', body:JSON.stringify({ status }) }); toast('Settled'); loadSettle(); loadUsers(); };
@@ -422,7 +442,7 @@ async function loadAdminStatements() {
   $('adminStatements').innerHTML = (data.dates || []).map(d => `
     <div class="card">
       <div class="row" style="justify-content:space-between"><b>${d.date}</b><span>+${fmt(d.plus_total)} / -${fmt(d.minus_total)}</span></div>
-      ${(d.slips||[]).map(s => `<div style="font-size:12px;padding:4px 0;border-top:1px dashed var(--border)">#${s.id} · <b>${s.username}</b> · ${s.slip_type} · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} · <span class="badge ${s.status}">${s.status}</span></div>`).join('')}
+      ${(d.slips||[]).map(s => `<div style="font-size:12px;padding:4px 0;border-top:1px dashed var(--border)">#${s.id} · <b>${escAttr(s.username)}</b> · ${s.slip_type} · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} · <span class="badge ${s.status}">${s.status}</span></div>`).join('')}
     </div>`).join('') || '<div class="card">No statements</div>';
 }
 
@@ -432,13 +452,13 @@ async function loadMoneyAdmin() {
   const rows = data.requests || [];
   if (currentMoneyTab === 'in') {
     $('moneyThead').innerHTML = '<th>ID</th><th>User</th><th>Amount</th><th>Last5</th><th>Time</th><th>Action</th>';
-    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td>${r.last5||''}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="approveMoney(${r.id})">Approve</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="6">Pending ငွေသွင်း မရှိပါ</td></tr>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${escAttr(r.username)}</b></td><td>${fmt(r.amount)} Ks</td><td>${escAttr(r.last5||'')}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="approveMoney(${r.id})">Approve</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="6">Pending ငွေသွင်း မရှိပါ</td></tr>';
   } else if (currentMoneyTab === 'out') {
     $('moneyThead').innerHTML = '<th>ID</th><th>User</th><th>Amount</th><th>KPay Ph</th><th>Account Name</th><th>Time</th><th>Action</th>';
-    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td>${r.kpay_ph||r.account_no||''}</td><td>${r.kpay_name||r.account_name||''}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="paidMoney(${r.id})">Paid</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="7">Pending ငွေထုတ် မရှိပါ</td></tr>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${escAttr(r.username)}</b></td><td>${fmt(r.amount)} Ks</td><td>${escAttr(r.kpay_ph||r.account_no||'')}</td><td>${escAttr(r.kpay_name||r.account_name||'')}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="paidMoney(${r.id})">Paid</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="7">Pending ငွေထုတ် မရှိပါ</td></tr>';
   } else {
     $('moneyThead').innerHTML = '<th>ID</th><th>Type</th><th>User</th><th>Amount</th><th>Status</th><th>Reason/Note</th><th>Time</th>';
-    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td>${r.type||r.req_type}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td><span class="badge ${r.status}">${r.status}</span></td><td>${r.reject_reason||r.admin_note||''}</td><td>${r.processed_at||r.created_at||''}</td></tr>`).join('') || '<tr><td colspan="7">History မရှိပါ</td></tr>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td>${r.type||r.req_type}</td><td><b>${escAttr(r.username)}</b></td><td>${fmt(r.amount)} Ks</td><td><span class="badge ${r.status}">${r.status}</span></td><td>${escAttr(r.reject_reason||r.admin_note||'')}</td><td>${r.processed_at||r.created_at||''}</td></tr>`).join('') || '<tr><td colspan="7">History မရှိပါ</td></tr>';
   }
 }
 window.approveMoney = async id => { await api(`/api/admin/money/${id}/approve`, { method:'POST' }); toast('Approved'); loadMoneyAdmin(); loadUsers(); };
@@ -456,20 +476,18 @@ async function previewImport() {
     );
     $('impStatus').textContent = `Found ${res.count} fixtures (${res.date} + next day early MMT) · Leagues sorted A–Z (Deselected by default)`;
     $('impLeaguesList').innerHTML = sortedLeagues.map((lg, idx) => `
-      <div class="league-card">
-        <div class="league-head"><span>${idx + 1}. ${lg.league_label} (${lg.count})</span><button class="ghost" onclick="toggleLeague('${lg.league_label.replace(/'/g,"\\'")}')">Toggle All</button></div>
-        ${lg.matches.map(m => `<div class="fx-row"><label><input type="checkbox" class="fx-chk" data-id="${m.id}"><span><b>${m.time}</b>${m.is_next_day ? `<span class="date-badge">${m.date_badge}</span>` : ''} · ${m.home_local} vs ${m.away_local}</span></label><span class="${m.already_imported ? 'alias-warn' : 'alias-ok'}">${m.already_imported ? 'Imported' : 'New'}</span></div>`).join('')}
+      <div class="league-card" data-league="${escAttr(lg.league_label)}">
+        <div class="league-head"><span>${idx + 1}. ${escAttr(lg.league_label)} (${lg.count})</span><button class="ghost" onclick="toggleLeagueCard(this)">Toggle All</button></div>
+        ${lg.matches.map(m => `<div class="fx-row"><label><input type="checkbox" class="fx-chk" data-id="${escAttr(m.id)}"><span><b>${escAttr(m.time)}</b>${m.is_next_day ? `<span class="date-badge">${escAttr(m.date_badge)}</span>` : ''} · ${escAttr(m.home_local)} vs ${escAttr(m.away_local)}</span></label><span class="${m.already_imported ? 'alias-warn' : 'alias-ok'}">${m.already_imported ? 'Imported' : 'New'}</span></div>`).join('')}
       </div>`).join('') || '<div style="color:var(--muted)">No fixtures</div>';
   } catch (e) { $('impStatus').textContent = e.message; toast(e.message, 'error'); }
 }
-window.toggleLeague = label => {
-  document.querySelectorAll('.league-card').forEach(card => {
-    if (card.querySelector('.league-head').textContent.includes(label)) {
-      const chks = [...card.querySelectorAll('.fx-chk')];
-      const allOn = chks.every(c => c.checked);
-      chks.forEach(c => c.checked = !allOn);
-    }
-  });
+window.toggleLeagueCard = btn => {
+  const card = btn.closest('.league-card');
+  if (!card) return;
+  const chks = [...card.querySelectorAll('.fx-chk')];
+  const allOn = chks.every(c => c.checked);
+  chks.forEach(c => c.checked = !allOn);
 };
 
 async function importSelected() {
@@ -482,27 +500,115 @@ async function importSelected() {
   loadBoardEditor();
 }
 
+function renderApiTeamsTable() {
+  const q = ($('apiTeamFilter').value || '').trim().toLowerCase();
+  const leagues = [...loadedApiLeagues].sort((a, b) =>
+    String(a.league_label || '').localeCompare(String(b.league_label || ''), 'en', { sensitivity: 'base' })
+  );
+
+  if (!leagues.length) {
+    $('apiTeamsTbody').innerHTML = '<tr><td colspan="3" style="color:var(--muted)">Load API Team Names နှိပ်ပါ</td></tr>';
+    return;
+  }
+
+  const htmlParts = [];
+  let lgNum = 0;
+  for (const lg of leagues) {
+    const lbl = String(lg.league_label || '');
+    const teams = (lg.teams || []).filter(t => {
+      if (!q) return true;
+      return lbl.toLowerCase().includes(q)
+        || String(t.api_name || '').toLowerCase().includes(q)
+        || String(t.local_name || '').toLowerCase().includes(q);
+    });
+    if (!teams.length) continue;
+    lgNum += 1;
+    htmlParts.push(`<tr class="league-group-row"><td colspan="3">${lgNum}. ${escAttr(lbl)} (${teams.length})</td></tr>`);
+    for (const t of teams) {
+      const apiName = String(t.api_name || '');
+      const localVal = t.has_alias ? String(t.local_name || '') : '';
+      const statusHtml = t.has_alias
+        ? '<span class="alias-ok">Mapped</span>'
+        : '<span class="alias-warn">Missing</span>';
+      htmlParts.push(`
+        <tr data-api-name="${escAttr(apiName)}">
+          <td><b>${escAttr(apiName)}</b></td>
+          <td>
+            <div class="inline-alias-wrap">
+              <input class="inline-alias-input" type="text" value="${escAttr(localVal)}" placeholder="Local name ထည့်ပါ..." onkeydown="if(event.key==='Enter')saveInlineAlias(this)">
+              <button class="primary inline-save-btn" onclick="saveInlineAlias(this)">Save</button>
+            </div>
+          </td>
+          <td class="alias-status-cell">${statusHtml}</td>
+        </tr>`);
+    }
+  }
+
+  $('apiTeamsTbody').innerHTML = htmlParts.join('') || '<tr><td colspan="3" style="color:var(--muted)">No matching teams</td></tr>';
+}
+
+window.saveInlineAlias = async btn => {
+  const tr = btn.closest('tr');
+  if (!tr) return;
+  const apiName = (tr.dataset.apiName || '').trim();
+  const input = tr.querySelector('.inline-alias-input');
+  const localName = (input?.value || '').trim();
+  if (!apiName || !localName) {
+    toast('Local name ထည့်ပါ', 'error');
+    input?.focus();
+    return;
+  }
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '...';
+  try {
+    await api('/api/admin/aliases', {
+      method: 'POST',
+      body: JSON.stringify({ api_name: apiName, local_name: localName }),
+    });
+    for (const lg of loadedApiLeagues) {
+      for (const t of (lg.teams || [])) {
+        if (String(t.api_name || '').trim().toLowerCase() === apiName.toLowerCase()) {
+          t.local_name = localName;
+          t.has_alias = true;
+        }
+      }
+    }
+    const statusCell = tr.querySelector('.alias-status-cell');
+    if (statusCell) statusCell.innerHTML = '<span class="alias-ok">Mapped</span>';
+    btn.classList.add('saved');
+    btn.textContent = '✓';
+    toast(`Saved: ${localName} ↔ ${apiName}`);
+    loadAliases();
+    setTimeout(() => {
+      btn.classList.remove('saved');
+      btn.textContent = origText;
+      btn.disabled = false;
+    }, 900);
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = origText;
+    toast(e.message, 'error');
+  }
+};
+
 async function loadApiTeams() {
   const date = $('impDate').value, league_id = $('impLeagueId').value.trim();
   const q = new URLSearchParams(); if (date) q.set('date', date); if (league_id) q.set('league_id', league_id);
-  const res = await api('/api/admin/api-team-names?' + q.toString());
-  const leagues = [...(res.leagues || [])].sort((a, b) =>
-    String(a.league_label || '').localeCompare(String(b.league_label || ''), 'en', { sensitivity: 'base' })
-  );
-  if (leagues.length) {
-    $('apiTeamsTbody').innerHTML = leagues.map((lg, idx) => {
-      const header = `<tr class="league-group-row"><td colspan="3">${idx + 1}. ${lg.league_label} (${lg.count})</td></tr>`;
-      const rows = (lg.teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
-      return header + rows;
-    }).join('');
-  } else {
-    $('apiTeamsTbody').innerHTML = (res.unique_teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
+  $('apiTeamsTbody').innerHTML = '<tr><td colspan="3" style="color:var(--muted)">Loading API team names...</td></tr>';
+  try {
+    const res = await api('/api/admin/api-team-names?' + q.toString());
+    loadedApiLeagues = res.leagues || [];
+    renderApiTeamsTable();
+  } catch (e) {
+    $('apiTeamsTbody').innerHTML = `<tr><td colspan="3" style="color:#fca5a5">${escAttr(e.message)}</td></tr>`;
+    toast(e.message, 'error');
   }
 }
 
 async function loadAliases() {
   const rows = await api('/api/admin/aliases');
-  $('aliasesTbody').innerHTML = rows.map(r => `<tr><td>${r.local_name}</td><td>${r.api_name}</td><td><button class="danger" onclick="delAlias(${r.id})">X</button></td></tr>`).join('');
+  $('aliasesTbody').innerHTML = rows.map(r => `<tr><td>${escAttr(r.local_name)}</td><td>${escAttr(r.api_name)}</td><td><button class="danger" onclick="delAlias(${r.id})">X</button></td></tr>`).join('');
 }
 window.delAlias = async id => { await api(`/api/admin/aliases/${id}`, { method:'DELETE' }); loadAliases(); };
 
@@ -616,6 +722,7 @@ $('refreshMoneyBtn').addEventListener('click', loadMoneyAdmin);
 $('impPreviewBtn').addEventListener('click', previewImport);
 $('impSelectedBtn').addEventListener('click', importSelected);
 $('loadApiTeamsBtn').addEventListener('click', loadApiTeams);
+$('apiTeamFilter').addEventListener('input', renderApiTeamsTable);
 $('addAliasBtn').addEventListener('click', async () => {
   await api('/api/admin/aliases', { method:'POST', body:JSON.stringify({ local_name:$('aliasLocal').value, api_name:$('aliasApi').value }) });
   $('aliasLocal').value = ''; $('aliasApi').value = ''; toast('Alias saved'); loadAliases();
