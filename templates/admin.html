@@ -68,6 +68,8 @@ th { background:var(--card2); color:var(--gold); }
 .inline-alias-input { width:100%; min-width:130px; padding:5px 8px; font-size:12px; }
 .inline-save-btn { padding:5px 10px; font-size:11px; white-space:nowrap; }
 .inline-save-btn.saved { background:#059669; color:#fff; }
+.draft-banner { background:rgba(245,158,11,.15); border:1px solid var(--gold); color:#fcd34d; padding:8px 12px; border-radius:8px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+tr.dirty-row { outline:1px solid var(--gold); background:rgba(245,158,11,.06); }
 </style>
 </head>
 <body>
@@ -133,11 +135,21 @@ th { background:var(--card2); color:var(--gold); }
           <button id="publishBoardBtn" class="gold">Publish Board</button>
           <button id="syncScoresBtn" class="primary">🔄 Sync Scores</button>
           <button id="autoSettleBtn" class="ghost">⚡ Auto Settle</button>
+          <button id="reloadBoardForceBtn" class="ghost">↻ Reload Server</button>
           <button id="clearBoardRowsBtn" class="danger">🗑️ Remove All</button>
         </div>
         <textarea id="bulkText" rows="4" style="width:100%" placeholder="Man Utd -0.5 vs Liverpool / 2.5&#10;Arsenal vs Chelsea 1-30"></textarea>
         <div class="row" style="margin-top:8px"><button id="bulkAppendBtn" class="primary">Bulk Append</button></div>
       </div>
+
+      <div id="draftNotice" class="draft-banner hidden">
+        <span id="draftNoticeText">Save မလုပ်ရသေးသော ကြေး draft များ ရှိနေပါသည် (Auto-sync ကြောင့် မပျက်အောင် ထိန်းထားပါသည်)။</span>
+        <div class="row" style="margin:0">
+          <button id="discardDraftsBtn" class="ghost">Discard Drafts</button>
+          <button id="reloadBoardForceBtn2" class="gold">Reload Server</button>
+        </div>
+      </div>
+
       <div class="card">
         <table>
           <thead><tr><th>ID</th><th>Time</th><th>Date</th><th>HDP</th><th>Home</th><th>Away</th><th>A-HDP</th><th>OU</th><th>Score</th><th>FT</th><th>Lock</th><th>ExtID</th><th>Save</th><th>Del</th></tr></thead>
@@ -259,11 +271,45 @@ th { background:var(--card2); color:var(--gold); }
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
+const DRAFT_STORAGE_KEY = 'shweaoe_admin_board_drafts_v1';
+
 let currentAdminTab = 'users';
 let currentSummaryMode = 'daily';
 let currentMoneyTab = 'in';
 let previewFixtures = [];
 let loadedApiLeagues = [];
+let boardDrafts = loadDraftsFromStorage();
+let pendingServerBoardSync = false;
+
+function loadDraftsFromStorage() {
+  try { return JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}') || {}; }
+  catch { return {}; }
+}
+
+function saveDraftsToStorage() {
+  try { localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(boardDrafts)); } catch {}
+}
+
+function getDraftKey(bt, rowId) {
+  return `${bt}:${rowId}`;
+}
+
+function hasAnyDraftForBoard(bt) {
+  const prefix = `${bt}:`;
+  return Object.keys(boardDrafts).some(k => k.startsWith(prefix));
+}
+
+function updateDraftNotice(bt) {
+  const notice = $('draftNotice');
+  if (!notice) return;
+  const hasDraft = hasAnyDraftForBoard(bt);
+  notice.classList.toggle('hidden', !hasDraft);
+  if (hasDraft) {
+    $('draftNoticeText').textContent = pendingServerBoardSync
+      ? 'Server မှ update ရောက်ထားသော်လည်း Save မလုပ်ရသေးသော ကြေး draft များ ရှိနေပါသည် (Reload Server နှိပ်မှ အသစ်ယူမည်)။'
+      : 'Save မလုပ်ရသေးသော ကြေး draft များ သိမ်းထားပါသည် (Auto-sync ကြောင့် မပျက်အောင် ထိန်းထားပါသည်)။';
+  }
+}
 
 function escAttr(v) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -335,7 +381,7 @@ function showAdmin() {
   $('adminShell').classList.remove('hidden');
   const today = getMMTToday();
   $('boardDateInput').value = today; $('impDate').value = today;
-  loadUsers(); loadBoardEditor(); loadSettings(); loadAliases();
+  loadUsers(); loadBoardEditor({ force: true }); loadSettings(); loadAliases();
   connectAdminSSE();
 }
 
@@ -356,30 +402,65 @@ window.setBal = async id => { const balance = parseFloat($('set_'+id).value || 0
 window.resetPw = async id => { const password = $('pw_'+id).value; if (!password) return; await api(`/api/users/${id}/password`, { method:'POST', body:JSON.stringify({ password }) }); toast('Password reset'); };
 window.delUser = async id => { if (!confirm('Delete user?')) return; await api(`/api/users/${id}`, { method:'DELETE' }); loadUsers(); };
 
-async function loadBoardEditor() {
+async function loadBoardEditor(opts = {}) {
+  const { force = false, fromSSE = false } = opts;
   const bt = $('editBoardType').value;
+
+  if (fromSSE && !force) {
+    const anyFocused = [...document.querySelectorAll('#boardRowsTbody tr')].some(tr => tr.contains(document.activeElement));
+    if (hasAnyDraftForBoard(bt) || anyFocused) {
+      pendingServerBoardSync = true;
+      updateDraftNotice(bt);
+      return;
+    }
+  }
+
   const data = await api(`/api/boards/${bt}`);
   if (data.meta?.board_date) $('boardDateInput').value = data.meta.board_date;
-  $('boardRowsTbody').innerHTML = (data.rows || []).map(r => `
-    <tr>
-      <td>${r.id}</td>
-      <td><input id="t_${r.id}" value="${escAttr(r.time_text || '')}" style="width:58px"></td>
-      <td><input id="md_${r.id}" type="date" value="${escAttr(r.match_date || '')}" style="width:118px"></td>
-      <td><input id="hdp_${r.id}" value="${escAttr(r.hdp_text || '-')}" style="width:62px"></td>
-      <td><input id="h_${r.id}" value="${escAttr(r.home || '')}" style="width:95px"></td>
-      <td><input id="a_${r.id}" value="${escAttr(r.away || '')}" style="width:95px"></td>
-      <td><input id="ahdp_${r.id}" value="${escAttr(r.away_hdp_text || '-')}" style="width:62px"></td>
-      <td><input id="ou_${r.id}" value="${escAttr(r.ou_text || '-')}" style="width:62px"></td>
-      <td><input id="hs_${r.id}" value="${r.home_score ?? ''}" style="width:36px">-<input id="as_${r.id}" value="${r.away_score ?? ''}" style="width:36px"></td>
-      <td><input id="ft_${r.id}" type="checkbox" ${r.is_finished ? 'checked' : ''}></td>
-      <td><input id="lk_${r.id}" type="checkbox" ${r.slot_locked ? 'checked' : ''}></td>
-      <td><input id="ext_${r.id}" value="${escAttr(r.external_fixture_id || '')}" style="width:65px"></td>
-      <td><button class="primary" onclick="saveRow(${r.id})">Save</button></td>
-      <td><button class="danger" onclick="delRow(${r.id})">X</button></td>
-    </tr>`).join('');
+  pendingServerBoardSync = false;
+
+  $('boardRowsTbody').innerHTML = (data.rows || []).map(r => {
+    const dk = getDraftKey(bt, r.id);
+    const dr = boardDrafts[dk] || {};
+    const isDirty = Object.keys(dr).length > 0;
+    const v = (field, fallback) => (dr[field] !== undefined ? dr[field] : fallback);
+    const ftChecked = v('is_finished', r.is_finished) ? 'checked' : '';
+    const lkChecked = v('slot_locked', r.slot_locked) ? 'checked' : '';
+    return `
+      <tr data-row-id="${r.id}" class="${isDirty ? 'dirty-row' : ''}">
+        <td>${r.id}</td>
+        <td><input id="t_${r.id}" value="${escAttr(v('time_text', r.time_text || ''))}" style="width:58px" oninput="onRowDraft(${r.id},'time_text',this.value)"></td>
+        <td><input id="md_${r.id}" type="date" value="${escAttr(v('match_date', r.match_date || ''))}" style="width:118px" onchange="onRowDraft(${r.id},'match_date',this.value)"></td>
+        <td><input id="hdp_${r.id}" value="${escAttr(v('hdp_text', r.hdp_text || '-'))}" style="width:62px" oninput="onRowDraft(${r.id},'hdp_text',this.value)"></td>
+        <td><input id="h_${r.id}" value="${escAttr(v('home', r.home || ''))}" style="width:95px" oninput="onRowDraft(${r.id},'home',this.value)"></td>
+        <td><input id="a_${r.id}" value="${escAttr(v('away', r.away || ''))}" style="width:95px" oninput="onRowDraft(${r.id},'away',this.value)"></td>
+        <td><input id="ahdp_${r.id}" value="${escAttr(v('away_hdp_text', r.away_hdp_text || '-'))}" style="width:62px" oninput="onRowDraft(${r.id},'away_hdp_text',this.value)"></td>
+        <td><input id="ou_${r.id}" value="${escAttr(v('ou_text', r.ou_text || '-'))}" style="width:62px" oninput="onRowDraft(${r.id},'ou_text',this.value)"></td>
+        <td><input id="hs_${r.id}" value="${escAttr(v('home_score', r.home_score ?? ''))}" style="width:36px" oninput="onRowDraft(${r.id},'home_score',this.value)">-<input id="as_${r.id}" value="${escAttr(v('away_score', r.away_score ?? ''))}" style="width:36px" oninput="onRowDraft(${r.id},'away_score',this.value)"></td>
+        <td><input id="ft_${r.id}" type="checkbox" ${ftChecked} onchange="onRowDraft(${r.id},'is_finished',this.checked?1:0)"></td>
+        <td><input id="lk_${r.id}" type="checkbox" ${lkChecked} onchange="onRowDraft(${r.id},'slot_locked',this.checked?1:0)"></td>
+        <td><input id="ext_${r.id}" value="${escAttr(v('external_fixture_id', r.external_fixture_id || ''))}" style="width:65px" oninput="onRowDraft(${r.id},'external_fixture_id',this.value)"></td>
+        <td><button class="primary" onclick="saveRow(${r.id})">Save</button></td>
+        <td><button class="danger" onclick="delRow(${r.id})">X</button></td>
+      </tr>`;
+  }).join('');
+
+  updateDraftNotice(bt);
 }
 
+window.onRowDraft = (rowId, field, value) => {
+  const bt = $('editBoardType').value;
+  const dk = getDraftKey(bt, rowId);
+  boardDrafts[dk] = boardDrafts[dk] || {};
+  boardDrafts[dk][field] = value;
+  saveDraftsToStorage();
+  const tr = document.querySelector(`tr[data-row-id="${rowId}"]`);
+  if (tr) tr.classList.add('dirty-row');
+  updateDraftNotice(bt);
+};
+
 window.saveRow = async id => {
+  const bt = $('editBoardType').value;
   const hsRaw = $('hs_'+id).value.trim(), asRaw = $('as_'+id).value.trim();
   const body = {
     time_text: $('t_'+id).value.trim(), match_date: $('md_'+id).value.trim(),
@@ -390,11 +471,31 @@ window.saveRow = async id => {
     external_fixture_id: $('ext_'+id).value.trim(),
   };
   const res = await api(`/api/admin/boards/rows/${id}`, { method:'PATCH', body:JSON.stringify(body) });
+  delete boardDrafts[getDraftKey(bt, id)];
+  saveDraftsToStorage();
   toast(`Saved (auto-settled: ${res.settled || 0})`);
-  loadBoardEditor();
+  loadBoardEditor({ force: true });
   if (res.settled) loadUsers();
 };
-window.delRow = async id => { await api(`/api/admin/boards/rows/${id}`, { method:'DELETE' }); loadBoardEditor(); };
+
+window.delRow = async id => {
+  const bt = $('editBoardType').value;
+  await api(`/api/admin/boards/rows/${id}`, { method:'DELETE' });
+  delete boardDrafts[getDraftKey(bt, id)];
+  saveDraftsToStorage();
+  loadBoardEditor({ force: true });
+};
+
+function discardBoardDrafts() {
+  const bt = $('editBoardType').value;
+  const prefix = `${bt}:`;
+  for (const k of Object.keys(boardDrafts)) {
+    if (k.startsWith(prefix)) delete boardDrafts[k];
+  }
+  saveDraftsToStorage();
+  toast('Drafts discarded');
+  loadBoardEditor({ force: true });
+}
 
 async function loadSettle() {
   const slips = await api('/api/slips');
@@ -497,7 +598,7 @@ async function importSelected() {
   if (!chosen.length) { toast('ပွဲစဉ် ရွေးပါ', 'error'); return; }
   const res = await api('/api/admin/import-selected', { method:'POST', body:JSON.stringify({ board_type: bt, date, fixtures: chosen, only_missing: true }) });
   toast(`Imported ${res.added} (skipped ${res.skipped})`);
-  loadBoardEditor();
+  loadBoardEditor({ force: true });
 }
 
 function renderApiTeamsTable() {
@@ -626,7 +727,7 @@ function connectAdminSSE() {
   es.addEventListener('board_updated', e => {
     let payload = {};
     try { payload = JSON.parse(e.data || '{}'); } catch {}
-    if (currentAdminTab === 'board') loadBoardEditor();
+    if (currentAdminTab === 'board') loadBoardEditor({ fromSSE: true });
     if (payload.settled) {
       toast(`Auto-settled ${payload.settled} slip(s) & updated balances`);
       loadUsers();
@@ -687,20 +788,23 @@ $('createUserBtn').addEventListener('click', async () => {
   await api('/api/users', { method:'POST', body:JSON.stringify({ username:$('newUsername').value, password:$('newPassword').value, balance:parseFloat($('newBalance').value||0), note:$('newNote').value }) });
   $('newUsername').value = ''; $('newPassword').value = ''; toast('User created'); loadUsers();
 });
-$('editBoardType').addEventListener('change', loadBoardEditor);
+$('editBoardType').addEventListener('change', () => loadBoardEditor({ force: true }));
+$('reloadBoardForceBtn').addEventListener('click', () => loadBoardEditor({ force: true }));
+$('reloadBoardForceBtn2').addEventListener('click', () => loadBoardEditor({ force: true }));
+$('discardDraftsBtn').addEventListener('click', discardBoardDrafts);
 $('publishBoardBtn').addEventListener('click', async () => {
   const bt = $('editBoardType').value;
   await api(`/api/admin/boards/${bt}/publish`, { method:'POST', body:JSON.stringify({ board_date:$('boardDateInput').value, slot_time:$('bulkTimeInput').value }) });
-  toast('Published'); loadBoardEditor();
+  toast('Published'); loadBoardEditor({ force: true });
 });
 $('bulkAppendBtn').addEventListener('click', async () => {
   const bt = $('editBoardType').value;
   const res = await api(`/api/admin/boards/${bt}/bulk`, { method:'POST', body:JSON.stringify({ time_text:$('bulkTimeInput').value, match_date:$('boardDateInput').value, bulk_text:$('bulkText').value }) });
-  $('bulkText').value = ''; toast(`Added ${res.added}`); loadBoardEditor();
+  $('bulkText').value = ''; toast(`Added ${res.added}`); loadBoardEditor({ force: true });
 });
 $('syncScoresBtn').addEventListener('click', async () => {
   const res = await api('/api/admin/sync-scores', { method:'POST' });
-  toast(`Synced ${res.updated}, settled ${res.settled}`); loadBoardEditor(); loadUsers();
+  toast(`Synced ${res.updated}, settled ${res.settled}`); loadBoardEditor({ fromSSE: true }); loadUsers();
 });
 $('autoSettleBtn').addEventListener('click', async () => {
   const res = await api('/api/admin/auto-settle', { method:'POST' });
@@ -710,7 +814,10 @@ $('clearBoardRowsBtn').addEventListener('click', async () => {
   const bt = $('editBoardType').value;
   if (!confirm(`${bt} ဇယားထဲက ပွဲစဉ်အားလုံးကို ဖျက်မှာ သေချာလား?`)) return;
   const res = await api(`/api/admin/boards/${bt}/rows`, { method:'DELETE' });
-  toast(`Removed ${res.deleted} rows`); loadBoardEditor();
+  const prefix = `${bt}:`;
+  for (const k of Object.keys(boardDrafts)) if (k.startsWith(prefix)) delete boardDrafts[k];
+  saveDraftsToStorage();
+  toast(`Removed ${res.deleted} rows`); loadBoardEditor({ force: true });
 });
 $('refreshSummaryBtn').addEventListener('click', loadSummary);
 $('cleanupNowBtn').addEventListener('click', async () => {
