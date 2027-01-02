@@ -2825,11 +2825,18 @@ async def api_import_preview(payload: ImportPreviewRequest, _: None = Depends(re
                 "league_country": fx["league_country"], "league_label": fx["league_label"],
                 "already_imported": fx["id"] in existing_ids,
             })
-    out.sort(key=lambda x: (x["match_date_mmt"], x["time"], x["league_label"].lower(), x["home_local"].lower()))
+
+    # Sort matches by league A-Z, then match date/time, then home team
+    out.sort(key=lambda x: (x["league_label"].lower(), x["match_date_mmt"], x["time"], x["home_local"].lower()))
     grouped_map = {}
     for item in out:
         grouped_map.setdefault(item["league_label"], []).append(item)
-    leagues = [{"index": idx + 1, "league_label": lbl, "count": len(matches), "matches": matches} for idx, (lbl, matches) in enumerate(grouped_map.items())]
+
+    sorted_league_labels = sorted(grouped_map.keys(), key=lambda lbl: lbl.lower())
+    leagues = [
+        {"index": idx + 1, "league_label": lbl, "count": len(grouped_map[lbl]), "matches": grouped_map[lbl]}
+        for idx, lbl in enumerate(sorted_league_labels)
+    ]
     return {"board_type": bt, "date": norm_date, "next_date": next_date, "timezone": "MMT (UTC+6:30)", "fixtures": out, "leagues": leagues, "count": len(out)}
 
 
@@ -2891,30 +2898,51 @@ async def api_team_names(date: Optional[str] = None, league_id: Optional[str] = 
         if k and v:
             alias_map[k] = v
             alias_id_map[k] = int(r["id"])
-    fixtures_out, unique_teams = [], {}
+
+    fixtures_out, unique_teams, league_teams_map = [], {}, {}
     for raw in raw_fixtures:
         fx = normalize_fixture(raw)
         h_api, a_api = fx["home"].strip(), fx["away"].strip()
         if not h_api and not a_api:
             continue
+        league_label = fx["league_label"] or "Other League"
         h_key, a_key = h_api.lower(), a_api.lower()
         h_has, a_has = h_key in alias_map, a_key in alias_map
+        l_bucket = league_teams_map.setdefault(league_label, {})
         if h_api:
-            unique_teams[h_key] = {"api_name": h_api, "local_name": alias_map.get(h_key, h_api), "has_alias": h_has, "alias_id": alias_id_map.get(h_key)}
+            t_obj = {"api_name": h_api, "local_name": alias_map.get(h_key, h_api), "has_alias": h_has, "alias_id": alias_id_map.get(h_key)}
+            unique_teams[h_key] = t_obj
+            l_bucket[h_key] = t_obj
         if a_api:
-            unique_teams[a_key] = {"api_name": a_api, "local_name": alias_map.get(a_key, a_api), "has_alias": a_has, "alias_id": alias_id_map.get(a_key)}
+            t_obj = {"api_name": a_api, "local_name": alias_map.get(a_key, a_api), "has_alias": a_has, "alias_id": alias_id_map.get(a_key)}
+            unique_teams[a_key] = t_obj
+            l_bucket[a_key] = t_obj
         fixtures_out.append({
             "fixture_id": fx["id"], "time_mm": fx["time_mmt"], "match_date_mmt": fx["match_date_mmt"],
-            "league_label": fx["league_label"], "home_api": h_api, "away_api": a_api,
+            "league_label": league_label, "home_api": h_api, "away_api": a_api,
             "home_local": alias_map.get(h_key, h_api), "away_local": alias_map.get(a_key, a_api),
             "home_has_alias": h_has, "away_has_alias": a_has, "finished": fx["finished"],
             "score": f"{fx['home_score']}-{fx['away_score']}" if fx["home_score"] is not None and fx["away_score"] is not None else None,
         })
-    fixtures_out.sort(key=lambda x: (x["time_mm"], x["league_label"].lower()))
+
+    fixtures_out.sort(key=lambda x: (x["league_label"].lower(), x["time_mm"]))
+    leagues_out = []
+    for idx, lbl in enumerate(sorted(league_teams_map.keys(), key=lambda s: s.lower())):
+        teams_sorted = sorted(league_teams_map[lbl].values(), key=lambda x: x["api_name"].lower())
+        leagues_out.append({
+            "index": idx + 1,
+            "league_label": lbl,
+            "count": len(teams_sorted),
+            "teams": teams_sorted,
+        })
+
     return {
-        "ok": True, "date_used": norm_date, "fixture_count": len(fixtures_out),
+        "ok": True,
+        "date_used": norm_date,
+        "fixture_count": len(fixtures_out),
         "unique_team_count": len(unique_teams),
         "unique_teams": sorted(unique_teams.values(), key=lambda x: x["api_name"].lower()),
+        "leagues": leagues_out,
         "fixtures": fixtures_out,
     }
 
