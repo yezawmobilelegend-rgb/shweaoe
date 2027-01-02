@@ -4,22 +4,22 @@ YZ Engine — 555 Percentage Settlement System
 Rules:
 - Format: [whole][+/-][percent] — e.g. 1-30, 1+20, -60, 3+90
 - HDP: diff = (home - away) - line
-    * diff > 0 → HOME WIN, AWAY LOSE (full)
-    * diff < 0 → HOME LOSE, AWAY WIN (full)
+    * diff > 0 -> HOME WIN, AWAY LOSE (full)
+    * diff < 0 -> HOME LOSE, AWAY WIN (full)
     * diff = 0 (push):
-        - sign '+' → HOME gets p%, AWAY loses p%
-        - sign '-' → HOME loses p%, AWAY gets p%
+        - sign '+' -> HOME gets p%, AWAY loses p%
+        - sign '-' -> HOME loses p%, AWAY gets p%
 - OU: diff = (home + away) - line (same logic for OVER/UNDER)
 - MIX settlement:
     * Stake is already deducted when placing slip
-    * subtotal = stake × leg multipliers
-    * tax = subtotal × YZM_TAX_RATE (18% tax on full formula amount)
+    * subtotal = stake x leg multipliers
+    * tax = subtotal x YZM_TAX_RATE (18% tax on full formula amount)
     * net = subtotal - tax (credited to user balance)
 - BD settlement:
     * Stake is already deducted when placing slip
-    * WIN: profit = stake; tax = profit × BD_TAX_RATE (5%); net = stake + (profit - tax)
-    * WIN_PCT p%: profit = stake × p%; tax = profit × BD_TAX_RATE (5%); net = stake + (profit - tax)
-    * LOSE_PCT p%: refund = stake × (1 - p/100); tax = 0
+    * WIN: profit = stake; tax = profit x BD_TAX_RATE (5%); net = stake + (profit - tax)
+    * WIN_PCT p%: profit = stake x p%; tax = profit x BD_TAX_RATE (5%); net = stake + (profit - tax)
+    * LOSE_PCT p%: refund = stake x (1 - p/100); tax = 0
     * DRAW: full stake refund; tax = 0
     * LOSE: 0
 """
@@ -27,6 +27,8 @@ Rules:
 import json
 import re
 from datetime import datetime
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 # ============================================================
 # YZ CONFIG
@@ -35,16 +37,16 @@ YZM_TAX_RATE = 0.18
 BD_TAX_RATE = 0.05
 DEFAULT_BD_ODDS = 2.0
 
-# BD taxes profit only; MIX taxes full YZM formula subtotal.
 YZ_TAX_ON_PROFIT = True
 YZ_MIX_TAX_ON_GROSS = True
+MMT_TZ = ZoneInfo("Asia/Yangon")
 
 
 # ============================================================
 # YZ HELPERS
 # ============================================================
 def _yz_now() -> str:
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    return datetime.now(MMT_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _yz_record_ledger(conn, user_id: int, entry_type: str, amount: float, detail: str):
@@ -56,10 +58,18 @@ def _yz_record_ledger(conn, user_id: int, entry_type: str, amount: float, detail
     )
 
 
-def _yz_add_notification(conn, kind: str, title: str, message: str, logo_url: str = "/static/logo.jpg"):
+def _yz_add_notification(
+    conn,
+    kind: str,
+    title: str,
+    message: str,
+    logo_url: str = "/static/logo.jpg",
+    user_id: Optional[int] = None,
+    is_admin: int = 0,
+):
     conn.execute(
-        "INSERT INTO notifications (kind, title, message, logo_url, created_at) VALUES (?, ?, ?, ?, ?)",
-        (kind, title, message, logo_url, _yz_now()),
+        "INSERT INTO notifications (kind, title, message, logo_url, created_at, user_id, is_admin) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (kind, title, message, logo_url, _yz_now(), user_id, int(is_admin)),
     )
 
 
@@ -288,7 +298,16 @@ def yz_calc_mix_payout(stake: float, legs: list) -> dict:
 # ============================================================
 # YZ SETTLEMENT
 # ============================================================
-def yz_settle_row_slips(conn, row_id: int) -> int:
+def _claim_slip_for_settlement(conn, slip_id: int) -> Optional[dict]:
+    """Atomically lock a still-PENDING slip to prevent concurrent double-credit."""
+    row = conn.execute(
+        "SELECT * FROM slips WHERE id = ? AND status = 'PENDING' AND settled_credited = 0 FOR UPDATE SKIP LOCKED",
+        (slip_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def yz_settle_row_slips(conn, row_id: int, notifications_out: Optional[list] = None) -> int:
     """
     Settle PENDING slips affected by a finished board row:
     - BD slips: auto-settle immediately as soon as this row is FT.
@@ -304,13 +323,16 @@ def yz_settle_row_slips(conn, row_id: int) -> int:
         return 0
 
     settled = 0
-    slips = conn.execute(
-        "SELECT * FROM slips WHERE status = 'PENDING' AND settled_credited = 0"
+    slip_ids = conn.execute(
+        "SELECT id FROM slips WHERE status = 'PENDING' AND settled_credited = 0 ORDER BY id ASC"
     ).fetchall()
 
-    for slip_row in slips:
-        slip = dict(slip_row)
-        slip_id = int(slip["id"])
+    for s_id_row in slip_ids:
+        slip_id = int(s_id_row["id"])
+        slip = _claim_slip_for_settlement(conn, slip_id)
+        if not slip:
+            continue
+
         user_id = int(slip["user_id"])
         stake = float(slip["stake"])
         legs = json.loads(slip["legs_json"])
@@ -321,16 +343,25 @@ def yz_settle_row_slips(conn, row_id: int) -> int:
             continue
 
         if slip["slip_type"] == "BD":
-            if _yz_settle_bd(conn, slip, slip_id, user_id, stake, legs, row):
+            if _yz_settle_bd(conn, slip, slip_id, user_id, stake, legs, row, notifications_out):
                 settled += 1
         elif slip["slip_type"] == "MIX":
-            if _yz_settle_mix(conn, slip, slip_id, user_id, stake, legs, row):
+            if _yz_settle_mix(conn, slip, slip_id, user_id, stake, legs, row, notifications_out):
                 settled += 1
 
     return settled
 
 
-def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, legs: list, row: dict) -> bool:
+def _yz_settle_bd(
+    conn,
+    slip: dict,
+    slip_id: int,
+    user_id: int,
+    stake: float,
+    legs: list,
+    row: dict,
+    notifications_out: Optional[list] = None,
+) -> bool:
     leg = legs[0]
     if str(leg.get("row_id")) != str(row.get("id")):
         return False
@@ -359,7 +390,11 @@ def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, le
                net_payout=?, praise_text=?, settled_credited=1, settled_at=? WHERE id=?""",
             (final_status, json.dumps(legs, ensure_ascii=False), payout["gross"], payout["tax"], net, praise, _yz_now(), slip_id),
         )
-        _yz_add_notification(conn, "BD_WIN", f"BD {final_status}", f"Slip #{slip_id} — {net:,.0f} ကျပ် ရရှိပါပြီ။")
+        title = f"BD {final_status}"
+        msg = f"Slip #{slip_id} — {net:,.0f} ကျပ် ရရှိပါပြီ။"
+        _yz_add_notification(conn, "BD_WIN", title, msg, user_id=user_id, is_admin=0)
+        if notifications_out is not None:
+            notifications_out.append({"user_id": user_id, "title": title, "message": msg})
         return True
 
     if final_status == "LOSE_PCT":
@@ -374,7 +409,11 @@ def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, le
                net_payout=?, praise_text=?, settled_credited=1, settled_at=? WHERE id=?""",
             (json.dumps(legs, ensure_ascii=False), net, net, praise, _yz_now(), slip_id),
         )
-        _yz_add_notification(conn, "BD_LOSE_PCT", "BD ပြားရှုံး", f"Slip #{slip_id} — {pct:.0f}% (refund {net:,.0f} ကျပ်)")
+        title = "BD ပြားရှုံး"
+        msg = f"Slip #{slip_id} — {pct:.0f}% (refund {net:,.0f} ကျပ်)"
+        _yz_add_notification(conn, "BD_LOSE_PCT", title, msg, user_id=user_id, is_admin=0)
+        if notifications_out is not None:
+            notifications_out.append({"user_id": user_id, "title": title, "message": msg})
         return True
 
     if final_status == "DRAW":
@@ -385,6 +424,11 @@ def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, le
                settled_at=? WHERE id=?""",
             (json.dumps(legs, ensure_ascii=False), stake, _yz_now(), slip_id),
         )
+        title = "BD သရေ (ပြန်အမ်း)"
+        msg = f"Slip #{slip_id} — {stake:,.0f} ကျပ် ပြန်အမ်းပြီးပါပြီ။"
+        _yz_add_notification(conn, "BD_DRAW", title, msg, user_id=user_id, is_admin=0)
+        if notifications_out is not None:
+            notifications_out.append({"user_id": user_id, "title": title, "message": msg})
         return True
 
     conn.execute(
@@ -395,7 +439,16 @@ def _yz_settle_bd(conn, slip: dict, slip_id: int, user_id: int, stake: float, le
     return True
 
 
-def _yz_settle_mix(conn, slip: dict, slip_id: int, user_id: int, stake: float, legs: list, row: dict) -> bool:
+def _yz_settle_mix(
+    conn,
+    slip: dict,
+    slip_id: int,
+    user_id: int,
+    stake: float,
+    legs: list,
+    row: dict,
+    notifications_out: Optional[list] = None,
+) -> bool:
     row_map = {}
     for l in legs:
         rid = int(l.get("row_id") or 0)
@@ -449,16 +502,20 @@ def _yz_settle_mix(conn, slip: dict, slip_id: int, user_id: int, stake: float, l
            net_payout=?, praise_text=?, settled_credited=1, settled_at=? WHERE id=?""",
         (json.dumps(legs, ensure_ascii=False), payout["subtotal"], payout["tax"], net, praise, _yz_now(), slip_id),
     )
-    _yz_add_notification(conn, "MIX_WIN", "မောင်းပေါက်ပါပြီ", f"Slip #{slip_id} — {net:,.0f} ကျပ် ရရှိပါပြီ။")
+    title = "မောင်းပေါက်ပါပြီ"
+    msg = f"Slip #{slip_id} — {net:,.0f} ကျပ် ရရှိပါပြီ။"
+    _yz_add_notification(conn, "MIX_WIN", title, msg, user_id=user_id, is_admin=0)
+    if notifications_out is not None:
+        notifications_out.append({"user_id": user_id, "title": title, "message": msg})
     return True
 
 
-def yz_settle_all(conn) -> int:
+def yz_settle_all(conn, notifications_out: Optional[list] = None) -> int:
     """Settle all finished rows (manual batch trigger)."""
     total = 0
     rows = conn.execute(
-        "SELECT id FROM board_rows WHERE is_finished = 1 AND home_score IS NOT NULL AND away_score IS NOT NULL"
+        "SELECT id FROM board_rows WHERE is_finished = 1 AND home_score IS NOT NULL AND away_score IS NOT NULL ORDER BY id ASC"
     ).fetchall()
     for r in rows:
-        total += yz_settle_row_slips(conn, int(r["id"]))
+        total += yz_settle_row_slips(conn, int(r["id"]), notifications_out=notifications_out)
     return total
