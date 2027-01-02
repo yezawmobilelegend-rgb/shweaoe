@@ -28,6 +28,7 @@ button {
 button.primary { background:var(--green); color:#fff; font-weight:600; }
 button.primary:hover { background:var(--green-dark); }
 button.primary:disabled { background:#374151; color:#9ca3af; cursor:not-allowed; }
+button.primary.sending { background:var(--red) !important; color:#fff !important; opacity:1 !important; cursor:wait; font-weight:700; }
 button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
 button.sm { padding:5px 10px; font-size:12px; }
 input, select {
@@ -386,6 +387,7 @@ let currentUser = null;
 let currentTab = 'mix';
 let boards = { MIX: { meta: null, rows: [] }, BD: { meta: null, rows: [] } };
 let selectedLegs = [];
+let isSubmittingSlip = false;
 let swRegistration = null;
 let moneyInfo = {
   kpay_deposit_ph: '', kpay_deposit_name: '', support_phone: '',
@@ -640,6 +642,7 @@ function isPicked(rowId, market, pick) {
 }
 
 function togglePick(boardType, row, market, pick, label, odds) {
+  if (isSubmittingSlip) return;
   const nowObj = getMMTNow();
   const bDate = boards[boardType]?.meta?.board_date || '';
   if (isPastBoardClose11(nowObj, bDate)) { toast(MSG_CLOSED, 'error'); return; }
@@ -751,10 +754,12 @@ window.onPick = function(type, rowId, market, pick) {
 };
 
 function renderDock() {
+  if (isSubmittingSlip) return;
   const n = selectedLegs.length;
   const isBd = n > 0 && selectedLegs[0]._mode === 'SINGLE';
   $('dockSummary').textContent = isBd ? `ရွေးထားသော ပွဲစဉ် ${n}/1` : `ရွေးထားသော ပွဲစဉ် ${n}/7`;
   const btn = $('submitSlipBtn');
+  btn.classList.remove('sending');
   if (!n) { btn.disabled = true; btn.textContent = 'ပွဲစဉ် ရွေးပါ'; $('dockErr').textContent = ''; return; }
   if (isBd) {
     btn.disabled = false; btn.textContent = 'BD တင်မည်'; $('dockErr').textContent = '';
@@ -767,11 +772,13 @@ function renderDock() {
 }
 
 async function submitSlip() {
+  if (isSubmittingSlip) return;
   const stake = parseFloat($('stakeInput').value || 0);
   if (!selectedLegs.length) return;
   if (!stake || stake <= 0) { toast('လောင်းကြေး ထည့်ပါ', 'error'); return; }
   const mode = selectedLegs[0]._mode;
-  const bt = mode === 'MIX' ? 'MIX' : 'BD';
+  const isMix = mode === 'MIX';
+  const bt = isMix ? 'MIX' : 'BD';
   const bDate = boards[bt]?.meta?.board_date || '';
   const nowObj = getMMTNow();
   if (isPastBoardClose11(nowObj, bDate)) { $('dockErr').textContent = MSG_CLOSED; toast(MSG_CLOSED, 'error'); return; }
@@ -781,15 +788,40 @@ async function submitSlip() {
   if (mode === 'SINGLE' && stake > MAX_BD_STAKE) { $('dockErr').textContent = MSG_MAX_BD; toast(MSG_MAX_BD, 'error'); return; }
   if (mode === 'MIX' && stake > MAX_MIX_STAKE) { $('dockErr').textContent = `မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`; toast(`မောင်း အများဆုံး ${fmt(MAX_MIX_STAKE)} ထိသာရပါသည်`, 'error'); return; }
   const cleanLegs = selectedLegs.map(({ _mode, ...rest }) => rest);
+
+  isSubmittingSlip = true;
+  const btn = $('submitSlipBtn');
+  const clearBtn = $('clearPicksBtn');
+  const stakeInp = $('stakeInput');
+  const sendingMsg = isMix ? 'မောင်းတင်နေသဖြင့် ခေတ္တစောင့်ဆိုင်းပေးပါ' : 'BD တင်နေသဖြင့် ခေတ္တစောင့်ဆိုင်းပေးပါ';
+  const doneMsg = isMix ? 'မောင်းတင်ပြီးပါပြီ' : 'BD တင်ပြီးပါပြီ';
+
+  btn.disabled = true;
+  btn.classList.add('sending');
+  btn.textContent = sendingMsg;
+  if (clearBtn) clearBtn.disabled = true;
+  if (stakeInp) stakeInp.disabled = true;
+  $('dockErr').textContent = sendingMsg;
+
   try {
-    const res = await api('/api/slips', { method: 'POST', body: JSON.stringify({ mode, stake, legs: cleanLegs }) });
-    selectedLegs = []; $('stakeInput').value = '';
+    await api('/api/slips', { method: 'POST', body: JSON.stringify({ mode, stake, legs: cleanLegs }) });
+    selectedLegs = [];
+    stakeInp.value = '';
+    $('dockErr').textContent = doneMsg;
+    toast(doneMsg, 'success');
     renderBoard('MIX', 'mixRules', 'mixDateBanner', 'mixRows');
     renderBoard('BD', 'bdRules', 'bdDateBanner', 'bdRows');
-    renderDock();
-    toast(`Slip #${res.slip_id} တင်ပြီးပါပြီ`, 'success');
     await refreshUserBalance();
-  } catch (e) { $('dockErr').textContent = e.message; toast(e.message, 'error'); loadBoard(bt); }
+  } catch (e) {
+    $('dockErr').textContent = e.message;
+    toast(e.message, 'error');
+    loadBoard(bt);
+  } finally {
+    isSubmittingSlip = false;
+    if (clearBtn) clearBtn.disabled = false;
+    if (stakeInp) stakeInp.disabled = false;
+    renderDock();
+  }
 }
 
 async function loadMySlips() {
@@ -993,7 +1025,7 @@ document.querySelectorAll('.money-subtab').forEach(btn => {
 $('loginSubmitBtn').addEventListener('click', doLogin);
 $('loginPassword').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 $('logoutBtn').addEventListener('click', doLogout);
-$('clearPicksBtn').addEventListener('click', () => { selectedLegs = []; renderBoard('MIX','mixRules','mixDateBanner','mixRows'); renderBoard('BD','bdRules','bdDateBanner','bdRows'); renderDock(); });
+$('clearPicksBtn').addEventListener('click', () => { if (isSubmittingSlip) return; selectedLegs = []; renderBoard('MIX','mixRules','mixDateBanner','mixRows'); renderBoard('BD','bdRules','bdDateBanner','bdRows'); renderDock(); });
 $('submitSlipBtn').addEventListener('click', submitSlip);
 $('depSubmitBtn').addEventListener('click', submitDeposit);
 $('wdSubmitBtn').addEventListener('click', submitWithdraw);
