@@ -3,547 +3,239 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ရွှေအိုး · Admin Console</title>
+<title>ရွှေအိုး Admin Console</title>
 <meta name="theme-color" content="#f59e0b">
 <link rel="manifest" href="/static/admin-manifest.json">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <style>
-:root {
-  --bg:#090d14; --card:#111827; --card2:#1f2937; --border:#374151;
-  --text:#e5e7eb; --muted:#9ca3af;
-  --green:#10b981; --green-dark:#059669;
-  --red:#ef4444; --gold:#f59e0b; --blue:#3b82f6;
-}
-* { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-body {
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Myanmar","Myanmar Text",sans-serif;
-  background:var(--bg); color:var(--text); min-height:100vh; font-size:14px; line-height:1.5;
-}
-button {
-  cursor:pointer; font-family:inherit; font-size:13px; border:none;
-  border-radius:8px; padding:8px 14px; transition:all .15s;
-}
+:root { --bg:#090d14; --card:#111827; --card2:#1f2937; --border:#374151; --text:#e5e7eb; --muted:#9ca3af; --green:#10b981; --red:#ef4444; --gold:#f59e0b; --blue:#3b82f6; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Myanmar",sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+button { cursor:pointer; font-family:inherit; font-size:12px; border:none; border-radius:7px; padding:7px 12px; }
 button.primary { background:var(--green); color:#fff; font-weight:600; }
-button.primary:hover { background:var(--green-dark); }
-button.primary:disabled { background:#374151; color:#9ca3af; cursor:not-allowed; }
-button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
-button.danger { background:var(--red); color:#fff; }
-button.sm { padding:5px 10px; font-size:12px; }
-button.win-btn { background:var(--green); color:#fff; }
-button.lose-btn { background:var(--red); color:#fff; }
-
-input, textarea, select {
-  background:var(--card2); color:var(--text); border:1px solid var(--border);
-  padding:8px 10px; border-radius:8px; font-family:inherit; font-size:13px;
-  width:100%;
-}
-textarea { min-height:90px; resize:vertical; }
-
-#loginScreen { display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px; }
-.login-box {
-  background:var(--card); padding:32px 24px; border-radius:14px;
-  border:1px solid var(--border); width:100%; max-width:380px;
-  display:flex; flex-direction:column; gap:12px;
-  box-shadow:0 8px 30px rgba(0,0,0,.5);
-}
-.login-box h2 { color:var(--gold); text-align:center; }
-.login-box .err { color:var(--red); font-size:12px; text-align:center; }
-
-header {
-  display:flex; justify-content:space-between; align-items:center;
-  padding:12px 16px; background:linear-gradient(135deg,#78350f,#b45309);
-  border-bottom:1px solid var(--gold); position:sticky; top:0; z-index:100;
-}
-.brand { font-size:16px; font-weight:700; color:#fff; }
-
-.tabs {
-  display:flex; background:var(--card); border-bottom:1px solid var(--border);
-  position:sticky; top:52px; z-index:90; overflow-x:auto;
-}
-.tab {
-  flex:0 0 auto; padding:12px 14px; background:transparent; color:var(--muted);
-  border-radius:0; border-bottom:2px solid transparent; font-weight:500;
-  white-space:nowrap; font-size:13px;
-}
-.tab.active { color:var(--gold); border-bottom-color:var(--gold); }
-
-main { padding:12px; padding-bottom:60px; }
+button.gold { background:var(--gold); color:#000; font-weight:700; }
+button.danger { background:var(--red); color:#fff; font-weight:600; }
+button.ghost { background:var(--card2); color:var(--text); border:1px solid var(--border); }
+input, textarea, select { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:7px 9px; border-radius:7px; font-family:inherit; font-size:13px; }
+header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:#111827; border-bottom:1px solid var(--gold); position:sticky; top:0; z-index:100; }
+.brand-wrap { display:flex; align-items:center; gap:10px; }
+.brand-wrap img { width:34px; height:34px; border-radius:8px; object-fit:cover; border:1px solid var(--gold); }
+header h1 { font-size:16px; color:var(--gold); }
+.tabs { display:flex; gap:4px; padding:8px 14px; background:var(--card); border-bottom:1px solid var(--border); overflow-x:auto; }
+.tab { background:transparent; color:var(--muted); padding:8px 12px; border-bottom:2px solid transparent; border-radius:0; white-space:nowrap; }
+.tab.active { color:var(--gold); border-bottom-color:var(--gold); font-weight:700; }
+main { padding:14px; max-width:1280px; margin:0 auto; }
 .panel { display:none; }
 .panel.active { display:block; }
-
-.panel-head {
-  display:flex; justify-content:space-between; align-items:center;
-  margin-bottom:12px; flex-wrap:wrap; gap:8px;
-}
-.panel-head h3 { color:var(--gold); font-size:16px; }
-
-.empty { text-align:center; padding:30px 20px; color:var(--muted); font-size:13px; }
-
-.card {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
-}
-.card-meta {
-  display:flex; gap:10px; font-size:12px; color:var(--muted);
-  flex-wrap:wrap; margin-bottom:8px; align-items:center;
-}
-.card-actions { display:flex; gap:6px; flex-wrap:wrap; }
-
-.user-card {
-  display:flex; justify-content:space-between; align-items:center;
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:10px 12px; margin-bottom:8px;
-  flex-wrap:wrap; gap:8px;
-}
-.user-info { flex:1; min-width:120px; }
-.user-info .name { font-weight:700; }
-.user-info .bal { color:var(--gold); font-weight:600; font-size:13px; }
-.user-info .note { font-size:11px; color:var(--muted); }
-
-.board-meta {
-  background:var(--card); border-radius:10px; padding:12px;
-  border-left:3px solid var(--gold); margin-bottom:12px;
-}
-.board-meta .date { font-weight:700; color:var(--gold); margin-bottom:4px; }
-.board-meta .rules { font-size:12px; color:var(--muted); white-space:pre-line; }
-
-.board-controls { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
-.board-date-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
-.date-tab {
-  background:var(--card2); border:1px solid var(--border); color:var(--text);
-  padding:6px 12px; border-radius:20px; font-size:12px; font-weight:600;
-}
-.date-tab.active { background:var(--gold); color:#000; border-color:var(--gold); }
-
-.bulk-section { margin-bottom:16px; }
-.bulk-section textarea { margin-bottom:6px; }
-.bulk-actions { display:flex; gap:6px; flex-wrap:wrap; }
-.bulk-actions input { max-width:120px; }
-
-.board-row {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:10px 12px; margin-bottom:8px;
-}
-.board-row-head {
-  display:flex; justify-content:space-between; align-items:center;
-  margin-bottom:6px; gap:8px; flex-wrap:wrap;
-}
-.board-row-head .time { color:var(--gold); font-weight:700; min-width:50px; }
-.date-badge {
-  display:inline-block; font-size:11px; font-weight:700;
-  background:rgba(59,130,246,.2); color:#93c5fd;
-  border:1px solid rgba(59,130,246,.5); border-radius:5px;
-  padding:1px 6px; margin-left:4px;
-}
-.board-row-head .teams { flex:1; font-weight:600; font-size:13px; }
-.board-row-lines {
-  display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:6px;
-  flex-wrap:wrap;
-}
-.board-row-lines .hdp { color:var(--blue); }
-.board-row-lines .ou { color:var(--gold); }
-.board-row-actions { display:flex; gap:6px; }
-
-.slip {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
-  border-left:3px solid var(--gold);
-}
-.slip-head { display:flex; justify-content:space-between; margin-bottom:6px; font-weight:600; }
-.slip-meta { display:flex; gap:10px; font-size:12px; color:var(--muted); margin-bottom:8px; flex-wrap:wrap; }
-.leg-mini {
-  display:flex; justify-content:space-between; font-size:12px;
-  padding:4px 8px; background:var(--card2); border-radius:4px; margin-bottom:3px;
-}
-.settle-actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-
-.summary-card {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
-}
-.summary-card h4 { color:var(--gold); margin-bottom:8px; font-size:14px; }
-.summary-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; font-size:12px; }
-.summary-grid .lbl { color:var(--muted); }
-.summary-grid .val { text-align:right; font-weight:600; }
-.summary-grid .val.plus { color:var(--green); }
-.summary-grid .val.minus { color:var(--red); }
-.summary-grid .val.gold { color:var(--gold); }
-
-.stmt-date {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:12px; margin-bottom:10px;
-}
-.stmt-date-head {
-  display:flex; justify-content:space-between; font-weight:700;
-  margin-bottom:8px; color:var(--gold); flex-wrap:wrap; gap:6px;
-}
-.stmt-users { font-size:12px; margin-bottom:8px; }
-.stmt-users .u-row {
-  display:flex; justify-content:space-between; padding:3px 0;
-  border-bottom:1px dashed var(--border);
-}
-.stmt-users .u-row:last-child { border-bottom:none; }
-
-.import-controls {
-  display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:8px;
-  margin-bottom:12px;
-}
-@media (max-width:600px) { .import-controls { grid-template-columns:1fr 1fr; } }
-.import-tabs { display:flex; gap:8px; margin:10px 0; }
-.league-group {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; margin-bottom:12px; overflow:hidden;
-}
-.league-head {
-  display:flex; justify-content:space-between; align-items:center;
-  padding:9px 12px; background:rgba(245,158,11,.12);
-  border-bottom:1px solid var(--border); font-weight:700; color:var(--gold);
-  gap:8px; flex-wrap:wrap;
-}
-.league-group .import-fixture {
-  border:none; border-bottom:1px solid var(--border);
-  border-radius:0; margin-bottom:0;
-}
-.league-group .import-fixture:last-child { border-bottom:none; }
-.import-fixture {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:8px; padding:10px; margin-bottom:6px;
-  display:flex; justify-content:space-between; align-items:center; gap:8px;
-}
-.import-fixture input[type="checkbox"] { width:auto; }
-.import-fixture .fx-info { flex:1; font-size:13px; }
-.import-fixture .fx-info small { color:var(--muted); display:block; }
-
-.alias-form { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-bottom:12px; }
-@media (max-width:600px) { .alias-form { grid-template-columns:1fr; } }
-.alias-row {
-  display:flex; justify-content:space-between; align-items:center;
-  background:var(--card); border:1px solid var(--border);
-  border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px;
-}
-.alias-row .local { font-weight:600; color:var(--gold); }
-.alias-row .api { color:var(--muted); font-size:12px; }
-
-.settings-section {
-  background:var(--card); border:1px solid var(--border);
-  border-radius:10px; padding:14px; margin-bottom:12px;
-  display:flex; flex-direction:column; gap:8px;
-}
-.settings-section h4 { color:var(--gold); font-size:14px; }
-.settings-section .row-2 { display:flex; gap:8px; }
-
-.modal {
-  position:fixed; inset:0; background:rgba(0,0,0,.75);
-  display:flex; align-items:center; justify-content:center; z-index:1000;
-  padding:20px;
-}
-.modal-content {
-  background:var(--card); border:1px solid var(--gold);
-  border-radius:12px; padding:20px; width:100%; max-width:560px;
-  max-height:90vh; overflow-y:auto;
-}
-.modal-content h3 { color:var(--gold); margin-bottom:12px; }
-.edit-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
-@media (max-width:500px) { .edit-grid { grid-template-columns:1fr; } }
-.edit-grid label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
-.modal-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
-
+.card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th, td { border:1px solid var(--border); padding:6px 8px; text-align:left; }
+th { background:var(--card2); color:var(--gold); }
+.badge { padding:2px 7px; border-radius:5px; font-size:11px; font-weight:700; }
+.badge.PENDING { background:#374151; color:#fbbf24; }
+.badge.WIN, .badge.WIN_PCT, .badge.APPROVED, .badge.PAID { background:#065f46; color:#34d399; }
+.badge.LOSE, .badge.REJECTED { background:#7f1d1d; color:#fca5a5; }
+.badge.LOSE_PCT { background:#78350f; color:#fcd34d; }
+.badge.DRAW { background:#1e3a8a; color:#93c5fd; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+@media (max-width:800px) { .grid2 { grid-template-columns:1fr; } }
+.login-box { max-width:360px; margin:80px auto; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:24px; display:flex; flex-direction:column; gap:10px; text-align:center; }
+.login-box img { width:64px; height:64px; border-radius:14px; object-fit:cover; margin:0 auto; border:2px solid var(--gold); }
+.toast { position:fixed; top:64px; right:16px; background:#1f2937; color:#fff; padding:10px 16px; border-radius:8px; z-index:2000; border-left:4px solid var(--green); max-width:380px; }
+.toast.error { border-left-color:var(--red); }
 .hidden { display:none !important; }
-
-.toast {
-  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
-  background:#1f2937; color:#fff; padding:12px 20px; border-radius:8px;
-  font-size:13px; z-index:2000; box-shadow:0 4px 20px rgba(0,0,0,.5);
-  max-width:90%; text-align:center;
-}
-.toast.success { background:var(--green); }
-.toast.error { background:var(--red); }
-.toast.alert { background:#b45309; border:1px solid var(--gold); font-weight:700; }
-
-.push-stats { font-size:12px; color:var(--muted); padding:8px 0; }
-
-/* --- MONEY TAB --- */
-.money-admin-tabs { display:flex; gap:8px; margin-bottom:12px; }
-.money-admin-tab {
-  flex:1; padding:8px; border-radius:8px; font-weight:600; font-size:13px;
-  background:var(--card2); color:var(--text); border:1px solid var(--border);
-}
-.money-admin-tab.active {
-  background:var(--gold); color:#000; border-color:var(--gold);
-}
-.money-status-badge {
-  padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700;
-}
-.money-status-badge.PENDING { background:#374151; color:#fbbf24; }
-.money-status-badge.APPROVED, .money-status-badge.PAID { background:#065f46; color:#34d399; }
-.money-status-badge.REJECTED { background:#7f1d1d; color:#fca5a5; }
-.money-kv { font-size:13px; color:var(--text); }
-.money-kv b { color:var(--gold); }
+.stat-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; margin-bottom:10px; }
+.stat-box { background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:10px; }
+.stat-box .lbl { font-size:11px; color:var(--muted); }
+.stat-box .val { font-size:15px; font-weight:700; color:var(--gold); margin-top:2px; }
+.subtabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
+.subtab { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:6px 12px; border-radius:7px; }
+.subtab.active { background:var(--gold); color:#000; font-weight:700; border-color:var(--gold); }
+.league-card { background:var(--card2); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:8px; }
+.league-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; font-weight:700; color:#93c5fd; }
+.fx-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 8px; border-top:1px dashed var(--border); font-size:12px; }
+.fx-row label { display:flex; align-items:center; gap:6px; cursor:pointer; flex:1; }
+.date-badge { display:inline-block; font-size:10px; font-weight:700; background:rgba(59,130,246,.2); color:#93c5fd; border:1px solid rgba(59,130,246,.5); border-radius:4px; padding:1px 5px; margin-left:4px; }
+.alias-ok { color:#34d399; font-size:11px; }
+.alias-warn { color:#fbbf24; font-size:11px; }
+.money-tabs { display:flex; gap:6px; margin-bottom:10px; }
+.money-tab { background:var(--card2); color:var(--text); border:1px solid var(--border); padding:7px 14px; border-radius:7px; font-weight:600; }
+.money-tab.active { background:var(--gold); color:#000; border-color:var(--gold); }
 </style>
 </head>
 <body>
 
-<div id="loginScreen">
-  <div class="login-box">
-    <h2>🔐 Admin Login</h2>
-    <input id="adminPin" type="password" placeholder="Admin Password" autocomplete="current-password">
-    <button id="adminLoginBtn" class="primary">ဝင်မည်</button>
-    <div id="loginErr" class="err"></div>
-  </div>
+<div id="adminLogin" class="login-box">
+  <img src="/static/logo.jpg" alt="logo">
+  <h2 style="color:var(--gold)">ရွှေအိုး Admin Login</h2>
+  <input id="pinInput" type="password" placeholder="Admin Password">
+  <button id="pinLoginBtn" class="gold">ဝင်မည်</button>
+  <div id="pinErr" style="color:#fca5a5;font-size:12px"></div>
 </div>
 
-<div id="adminApp" class="hidden">
+<div id="adminShell" class="hidden">
   <header>
-    <div class="brand">⚙️ ရွှေအိုး Admin</div>
-    <button id="logoutBtn" class="ghost sm">ထွက်မည်</button>
+    <div class="brand-wrap">
+      <img src="/static/logo.jpg" alt="logo">
+      <h1>ရွှေအိုး Admin Console</h1>
+    </div>
+    <div class="row" style="margin:0">
+      <button id="enableAdminPushBtn" class="ghost">🔔 Push</button>
+      <button id="adminLogoutBtn" class="ghost">ထွက်</button>
+    </div>
   </header>
 
   <nav class="tabs">
     <button class="tab active" data-tab="users">Users</button>
-    <button class="tab" data-tab="board">Board</button>
-    <button class="tab" data-tab="settle">Settle</button>
+    <button class="tab" data-tab="board">Board Editor</button>
+    <button class="tab" data-tab="settle">Settle Slips</button>
     <button class="tab" data-tab="summary">Summary</button>
     <button class="tab" data-tab="statements">Statements</button>
-    <button class="tab" data-tab="money">Money in/out</button>
-    <button class="tab" data-tab="import">Import</button>
-    <button class="tab" data-tab="aliases">Aliases</button>
+    <button class="tab" data-tab="money">ငွေစာရင်း</button>
+    <button class="tab" data-tab="api_import">Football API &amp; Aliases</button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
 
   <main>
     <section id="tab-users" class="panel active">
-      <div class="panel-head">
-        <h3>Users</h3>
-        <button id="newUserBtn" class="primary sm">+ အသစ်</button>
+      <div class="card">
+        <h3 style="color:var(--gold);margin-bottom:8px">User အသစ် ထည့်ရန်</h3>
+        <div class="row">
+          <input id="newUsername" placeholder="Username">
+          <input id="newPassword" type="password" placeholder="Password (min 4)">
+          <input id="newBalance" type="number" placeholder="Opening Balance" value="100000">
+          <input id="newNote" placeholder="Note">
+          <button id="createUserBtn" class="primary">ထည့်မည်</button>
+        </div>
       </div>
-      <div id="usersList"></div>
+      <div class="card">
+        <h3 style="color:var(--gold);margin-bottom:8px">Users စာရင်း</h3>
+        <table>
+          <thead><tr><th>ID</th><th>Username</th><th>Balance</th><th>Note</th><th>Adjust</th><th>Set Balance</th><th>Reset Pass</th><th>Delete</th></tr></thead>
+          <tbody id="usersTbody"></tbody>
+        </table>
+      </div>
     </section>
 
     <section id="tab-board" class="panel">
-      <div class="panel-head">
-        <h3>Board Editor</h3>
-        <select id="boardSelector" style="width:auto;padding:5px 10px">
-          <option value="MIX">မောင်း (MIX)</option>
-          <option value="BD">BD</option>
-        </select>
-      </div>
-      <div id="boardMeta"></div>
-      <div class="board-date-tabs" id="boardDateTabs"></div>
-      <div class="board-controls">
-        <button id="removeAllMatchesBtn" class="danger sm">🗑 Remove All Matches</button>
-        <button id="syncScoresBtn" class="primary sm">🔄 Sync Scores</button>
-        <button id="autoSettleBtn" class="ghost sm">Auto Settle All</button>
-        <button id="publishBtn" class="primary sm">📢 Publish</button>
-      </div>
-      <div class="bulk-section">
-        <textarea id="bulkText" placeholder="Bulk append ပွဲစဉ်များ (တစ်ကြောင်းတစ်ပွဲ)"></textarea>
-        <div class="bulk-actions">
-          <input id="bulkTime" placeholder="Time" value="22:00">
-          <input id="bulkDate" type="date" title="Match Date (MMT)">
-          <button id="bulkBtn" class="primary sm">Bulk Append</button>
+      <div class="card">
+        <div class="row">
+          <select id="editBoardType"><option value="MIX">MIX (မောင်း)</option><option value="BD">BD (ဘော်ဒီ)</option></select>
+          <input id="boardDateInput" type="date">
+          <input id="bulkTimeInput" value="22:00" style="width:90px" placeholder="HH:MM">
+          <button id="publishBoardBtn" class="gold">Publish Board</button>
+          <button id="syncScoresBtn" class="primary">🔄 Sync Scores</button>
+          <button id="autoSettleBtn" class="ghost">⚡ Auto Settle</button>
+          <button id="clearBoardRowsBtn" class="danger">🗑️ Remove All</button>
         </div>
+        <textarea id="bulkText" rows="4" style="width:100%" placeholder="Man Utd -0.5 vs Liverpool / 2.5&#10;Arsenal vs Chelsea 1-30"></textarea>
+        <div class="row" style="margin-top:8px"><button id="bulkAppendBtn" class="primary">Bulk Append</button></div>
       </div>
-      <div id="boardRows"></div>
+      <div class="card">
+        <table>
+          <thead><tr><th>ID</th><th>Time</th><th>Date</th><th>HDP</th><th>Home</th><th>Away</th><th>A-HDP</th><th>OU</th><th>Score</th><th>FT</th><th>Lock</th><th>ExtID</th><th>Save</th><th>Del</th></tr></thead>
+          <tbody id="boardRowsTbody"></tbody>
+        </table>
+      </div>
     </section>
 
-    <section id="tab-settle" class="panel">
-      <div class="panel-head">
-        <h3>Pending Slips</h3>
-        <div style="display:flex;gap:6px">
-          <button id="refreshPendingBtn" class="ghost sm">Refresh</button>
-          <button id="autoSettle2Btn" class="primary sm">Auto Settle All</button>
-        </div>
-      </div>
-      <div id="pendingSlips"></div>
-    </section>
+    <section id="tab-settle" class="panel"><div id="settleList"></div></section>
 
     <section id="tab-summary" class="panel">
-      <div class="panel-head">
-        <h3>Daily / Weekly Summary</h3>
-        <button id="refreshSummaryBtn" class="ghost sm">Refresh</button>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="color:var(--gold)">Daily &amp; Weekly Profit/Loss Summary</h3>
+          <div class="row" style="margin:0">
+            <button id="refreshSummaryBtn" class="ghost">🔄 Refresh</button>
+            <button id="cleanupNowBtn" class="danger">🧹 Cleanup &gt;7d</button>
+          </div>
+        </div>
+        <div class="subtabs">
+          <button class="subtab active" data-sum="daily">Daily</button>
+          <button class="subtab" data-sum="weekly">Weekly</button>
+        </div>
+        <div id="summaryTotals" class="stat-grid"></div>
+        <div style="overflow-x:auto">
+          <table><thead><tr id="summaryThead"></tr></thead><tbody id="summaryTbody"></tbody></table>
+        </div>
       </div>
-      <div id="summaryDaily"></div>
-      <div id="summaryWeekly"></div>
     </section>
 
-    <section id="tab-statements" class="panel">
-      <div class="panel-head">
-        <h3>Statements (All Users)</h3>
-        <button id="refreshStmtBtn" class="ghost sm">Refresh</button>
-      </div>
-      <div id="adminStatements"></div>
-    </section>
+    <section id="tab-statements" class="panel"><div id="adminStatements"></div></section>
 
     <section id="tab-money" class="panel">
-      <div class="panel-head">
-        <h3>Money in / out</h3>
-        <button id="refreshMoneyBtn" class="ghost sm">Refresh</button>
-      </div>
-      <div class="money-admin-tabs">
-        <button class="money-admin-tab active" data-mtab="in">Money in</button>
-        <button class="money-admin-tab" data-mtab="out">Money out</button>
-        <button class="money-admin-tab" data-mtab="paid">ငွေသားများထည့်သွင်းပေးပြီးပါပြီ</button>
-      </div>
-      <div id="moneyAdminList"></div>
-    </section>
-
-    <section id="tab-import" class="panel">
-      <div class="panel-head"><h3>Import from Football API (MMT)</h3></div>
-      <div class="import-controls">
-        <select id="importBoard">
-          <option value="MIX">MIX</option>
-          <option value="BD">BD</option>
-        </select>
-        <input id="importDate" type="date">
-        <input id="importLeague" placeholder="League ID (optional)">
-        <button id="importPreviewBtn" class="primary sm">Preview</button>
-      </div>
-      <div id="importResults"></div>
-    </section>
-
-    <section id="tab-aliases" class="panel">
-      <div class="panel-head"><h3>Team Aliases</h3></div>
-      <div class="settings-section" style="margin-bottom:12px">
-        <h4>🔎 Football API အသင်းနာမည်များ ကြည့်ရန်</h4>
-        <div class="row-2">
-          <input id="apiTeamDate" type="date">
-          <button id="fetchApiTeamsBtn" class="primary sm">ကြည့်မည်</button>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="color:var(--gold)">ငွေအထုတ်အသွင်း စီမံခန့်ခွဲမှု</h3>
+          <button id="refreshMoneyBtn" class="ghost">🔄 Refresh</button>
         </div>
-        <div id="apiTeamResults" class="stmt-users"></div>
+        <div class="money-tabs">
+          <button class="money-tab active" data-mtab="in">ငွေသွင်း (IN)</button>
+          <button class="money-tab" data-mtab="out">ငွေထုတ် (OUT)</button>
+          <button class="money-tab" data-mtab="paid">ပြီးစီးပြီး (PAID)</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table><thead><tr id="moneyThead"></tr></thead><tbody id="moneyTbody"></tbody></table>
+        </div>
       </div>
-      <div class="alias-form">
-        <input id="aliasApi" placeholder="API English name">
-        <input id="aliasLocal" placeholder="Local Burmese name">
-        <button id="aliasAddBtn" class="primary sm">Add</button>
+    </section>
+
+    <section id="tab-api_import" class="panel">
+      <div class="card">
+        <h3 style="color:var(--gold);margin-bottom:8px">Football API Fixture Import (MMT / UTC+6:30)</h3>
+        <div class="row">
+          <select id="impBoardType"><option value="MIX">MIX</option><option value="BD">BD</option></select>
+          <input id="impDate" type="date">
+          <input id="impLeagueId" placeholder="League ID (optional)" style="width:150px">
+          <button id="impPreviewBtn" class="gold">🔍 Preview Fixtures</button>
+          <button id="impSelectedBtn" class="primary">➕ Import Selected</button>
+          <button id="loadApiTeamsBtn" class="ghost">📋 Load API Team Names</button>
+        </div>
+        <div id="impStatus" style="color:var(--muted);font-size:12px;margin-bottom:8px"></div>
+        <div id="impLeaguesList"></div>
       </div>
-      <div id="aliasesList"></div>
+      <div class="grid2">
+        <div class="card">
+          <h3 style="color:var(--gold);margin-bottom:8px">Team Aliases (Local ↔ API)</h3>
+          <div class="row">
+            <input id="aliasLocal" placeholder="Local name (ဇယားထဲက)">
+            <input id="aliasApi" placeholder="API name (English)">
+            <button id="addAliasBtn" class="primary">Save</button>
+          </div>
+          <table><thead><tr><th>Local</th><th>API</th><th>Del</th></tr></thead><tbody id="aliasesTbody"></tbody></table>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--gold);margin-bottom:8px">API Team Names Inspector</h3>
+          <table><thead><tr><th>API Name</th><th>Alias</th><th>Status</th></tr></thead><tbody id="apiTeamsTbody"></tbody></table>
+        </div>
+      </div>
     </section>
 
     <section id="tab-settings" class="panel">
-      <div class="panel-head"><h3>Settings</h3></div>
-      <div class="settings-section">
-        <h4>Football API</h4>
-        <input id="apiUrl" placeholder="API URL (e.g. https://v3.football.api-sports.io/fixtures)">
-        <input id="apiKey" placeholder="API Key">
-        <button id="saveApiBtn" class="primary sm" style="align-self:flex-start">Save API Config</button>
-      </div>
-      <div class="settings-section">
-        <h4>Money · KPay Deposit Account</h4>
-        <input id="setKpayPh" placeholder="KPay Ph No (e.g. 09xxxxxxxxx)">
-        <input id="setKpayName" placeholder="Account name">
-        <input id="setSupportPhone" placeholder="Support Phone (1h fallback)">
-        <button id="saveMoneySettingsBtn" class="primary sm" style="align-self:flex-start">Save Money Settings</button>
-      </div>
-      <div class="settings-section">
-        <h4>Notify</h4>
-        <input id="notifTitle" placeholder="Title" value="ရွှေအိုး">
-        <input id="notifMsg" placeholder="Message">
-        <div class="row-2">
-          <button id="notifSendBtn" class="primary sm">Send Notification</button>
-          <button id="testPushBtn" class="ghost sm">Test Push</button>
+      <div class="card">
+        <h3 style="color:var(--gold);margin-bottom:8px">Football API &amp; KPay Settings</h3>
+        <div class="row"><input id="cfgApiUrl" placeholder="Football API URL" style="flex:1"></div>
+        <div class="row"><input id="cfgApiKey" placeholder="Football API Key" style="flex:1"></div>
+        <div class="row"><input id="cfgKpayPh" placeholder="KPay Deposit Ph No" style="flex:1"></div>
+        <div class="row"><input id="cfgKpayName" placeholder="KPay Deposit Account Name" style="flex:1"></div>
+        <div class="row"><input id="cfgSupportPhone" placeholder="Support Phone" style="flex:1"></div>
+        <div class="row"><input id="cfgPayInfo" placeholder="Payment Info" style="flex:1"></div>
+        <div class="row">
+          <button id="saveSettingsBtn" class="primary">Save Settings</button>
+          <button id="testPushBtn" class="ghost">Test Push</button>
         </div>
       </div>
-      <div class="settings-section">
-        <h4>Maintenance</h4>
-        <button id="cleanupBtn" class="ghost sm" style="align-self:flex-start">🧹 Cleanup Old Records (&gt;7 days)</button>
-        <div id="pushStats" class="push-stats"></div>
+      <div class="card">
+        <h3 style="color:var(--gold);margin-bottom:8px">Broadcast Notification</h3>
+        <div class="row">
+          <input id="notifTitle" placeholder="Title" value="ရွှေအိုး">
+          <input id="notifMsg" placeholder="Message" style="flex:1">
+          <button id="sendNotifBtn" class="gold">Send</button>
+        </div>
       </div>
     </section>
   </main>
-</div>
-
-<div id="rowModal" class="modal hidden">
-  <div class="modal-content">
-    <h3>Edit Row #<span id="editRowId"></span></h3>
-    <div class="edit-grid">
-      <label>Time (MMT) <input id="eTime"></label>
-      <label>Match Date (MMT) <input id="eMatchDate" type="date"></label>
-      <label>Home <input id="eHome"></label>
-      <label>Away <input id="eAway"></label>
-      <label>HDP <input id="eHdp"></label>
-      <label>Away HDP <input id="eAhdp"></label>
-      <label>OU <input id="eOu"></label>
-      <label>Home Score <input id="eHs" type="number"></label>
-      <label>Away Score <input id="eAs" type="number"></label>
-      <label>Home Odds <input id="eHo" type="number" step="0.01"></label>
-      <label>Away Odds <input id="eAo" type="number" step="0.01"></label>
-      <label>Over Odds <input id="eOo" type="number" step="0.01"></label>
-      <label>Under Odds <input id="eUo" type="number" step="0.01"></label>
-      <label>Finished <select id="eFin"><option value="0">No</option><option value="1">Yes</option></select></label>
-      <label>Slot Locked <select id="eLock"><option value="0">No</option><option value="1">Yes</option></select></label>
-    </div>
-    <div class="modal-actions">
-      <button id="cancelRowBtn" class="ghost">Cancel</button>
-      <button id="saveRowBtn" class="primary">Save</button>
-    </div>
-  </div>
-</div>
-
-<div id="userModal" class="modal hidden">
-  <div class="modal-content">
-    <h3 id="userModalTitle">New User</h3>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <input id="uUsername" placeholder="Username">
-      <input id="uPassword" type="password" placeholder="Password (min 4 chars)">
-      <input id="uBalance" type="number" placeholder="Opening Balance">
-      <input id="uNote" placeholder="Note (optional)">
-    </div>
-    <div class="modal-actions">
-      <button id="cancelUserBtn" class="ghost">Cancel</button>
-      <button id="saveUserBtn" class="primary">Save</button>
-    </div>
-  </div>
-</div>
-
-<div id="balanceModal" class="modal hidden">
-  <div class="modal-content">
-    <h3>Balance Adjust · <span id="balUserName"></span></h3>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <input id="balDelta" type="number" placeholder="Delta (+/-)">
-      <input id="balDetail" placeholder="Detail (e.g. Top-up)">
-      <input id="balSet" type="number" placeholder="Or set exact balance">
-    </div>
-    <div class="modal-actions">
-      <button id="cancelBalBtn" class="ghost">Cancel</button>
-      <button id="balAdjustBtn" class="primary">Adjust</button>
-      <button id="balSetBtn" class="ghost">Set Exact</button>
-    </div>
-  </div>
-</div>
-
-<div id="pwModal" class="modal hidden">
-  <div class="modal-content">
-    <h3>Reset Password · <span id="pwUserName"></span></h3>
-    <input id="pwNew" type="password" placeholder="New password (min 4 chars)">
-    <div class="modal-actions">
-      <button id="cancelPwBtn" class="ghost">Cancel</button>
-      <button id="savePwBtn" class="primary">Reset</button>
-    </div>
-  </div>
-</div>
-
-<div id="bdSettleModal" class="modal hidden">
-  <div class="modal-content">
-    <h3>BD Settle · Slip #<span id="bdSlipId"></span></h3>
-    <div style="display:flex;flex-direction:column;gap:8px">
-      <label style="font-size:12px;color:var(--muted)">Outcome
-        <select id="bdOutcome">
-          <option value="WIN">WIN (full odds)</option>
-          <option value="LOSE">LOSE (full)</option>
-          <option value="DRAW">DRAW (push)</option>
-          <option value="WIN_PCT">WIN_PCT (profit %)</option>
-          <option value="LOSE_PCT">LOSE_PCT (lose %)</option>
-        </select>
-      </label>
-      <label style="font-size:12px;color:var(--muted)">Percent (%)
-        <input id="bdPct" type="number" step="0.1" placeholder="e.g. 30">
-      </label>
-    </div>
-    <div class="modal-actions">
-      <button id="cancelBdSettleBtn" class="ghost">Cancel</button>
-      <button id="applyBdSettleBtn" class="primary">Settle</button>
-    </div>
-  </div>
 </div>
 
 <div id="toast" class="toast hidden"></div>
@@ -551,24 +243,36 @@ main { padding:12px; padding-bottom:60px; }
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
-
-let currentBoard = 'MIX';
-let boardData = { MIX: { meta: null, rows: [], date_tabs: [] }, BD: { meta: null, rows: [], date_tabs: [] } };
-let selectedBoardDateFilter = 'ALL';
-let editingRowId = null;
-let editingUserId = null;
-let currentBdSlipId = null;
-let currentTab = 'users';
-let swRegistration = null;
-let _pushSetupChain = Promise.resolve();
-let moneyAdminTab = 'in';
+let currentAdminTab = 'users';
+let currentSummaryMode = 'daily';
+let currentMoneyTab = 'in';
+let previewFixtures = [];
 
 function toast(msg, kind = 'info') {
   const t = $('toast');
   t.textContent = msg;
-  t.className = 'toast ' + kind;
+  t.className = 'toast ' + (kind === 'error' ? 'error' : '');
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add('hidden'), 4200);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    credentials: 'include', ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (!res.ok) {
+    let msg = 'Error';
+    try { const j = await res.json(); msg = j.detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function getMMTToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Yangon', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const m = {}; for (const p of parts) m[p.type] = p.value;
+  return `${m.year}-${m.month}-${m.day}`;
 }
 
 function urlBase64ToUint8Array(base64String) {
@@ -578,1000 +282,341 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map(char => char.charCodeAt(0)));
 }
 
-function setupAdminPush(requestPermissionIfNeeded = false) {
-  _pushSetupChain = _pushSetupChain
-    .then(() => _setupAdminPushImpl(requestPermissionIfNeeded))
-    .catch(() => {});
-  return _pushSetupChain;
-}
-
-async function _setupAdminPushImpl(requestPermissionIfNeeded = false) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    console.warn('[PUSH] not supported');
-    return;
-  }
+async function enableAdminPush() {
   try {
-    swRegistration = swRegistration || await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-    let perm = Notification.permission;
-    if (perm === 'default' && requestPermissionIfNeeded) {
-      perm = await Notification.requestPermission();
-    }
-    if (perm !== 'granted') { console.warn('[PUSH] permission =', perm); return; }
-
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast('Browser မထောက်ပံ့ပါ', 'error'); return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Permission ငြင်းပယ်ခံရပါသည်', 'error'); return; }
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
     const keyRes = await fetch('/api/push/vapid-public', { cache: 'no-store' });
     const vapidKey = (await keyRes.text()).trim();
-    if (!vapidKey) {
-      console.warn('[PUSH] VAPID public key empty');
-      toast('Push setup failed: VAPID key empty', 'error');
-      return;
-    }
-
-    const curKey = urlBase64ToUint8Array(vapidKey);
-    let sub = await swRegistration.pushManager.getSubscription();
-    if (sub) {
-      const oldKeyRaw = sub.options && sub.options.applicationServerKey ? sub.options.applicationServerKey : null;
-      if (oldKeyRaw) {
-        const oldKey = new Uint8Array(oldKeyRaw);
-        const same = oldKey.length === curKey.length && oldKey.every((b, i) => b === curKey[i]);
-        if (!same) { try { await sub.unsubscribe(); } catch (_) {} sub = null; }
-      }
-    }
-    if (!sub) {
-      sub = await swRegistration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: curKey,
-      });
-    }
-    const r = await fetch('/api/push/subscribe', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...sub.toJSON(), role: 'admin' }),
-    });
-    console.log('[PUSH] admin subscribed', sub.endpoint.slice(0, 50), r.status);
-  } catch (e) {
-    console.warn('[PUSH] admin setup failed:', e);
-  }
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(vapidKey) });
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ ...sub.toJSON(), role: 'admin' }) });
+    toast('Admin Push Notification ဖွင့်ပြီးပါပြီ');
+  } catch (e) { toast(e.message, 'error'); }
 }
 
-async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    credentials: 'include',
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-  });
-  if (res.status === 401) { const e = new Error('UNAUTH'); e.status = 401; throw e; }
-  if (!res.ok) {
-    let msg = 'Error';
-    try { const j = await res.json(); msg = j.detail || msg; } catch {}
-    throw new Error(msg);
-  }
-  return res.json();
+async function checkAdminSession() {
+  const s = await api('/api/admin/session');
+  if (s.authenticated) showAdmin();
 }
 
-function escapeJs(s) {
-  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
-}
-
-function todayMMT() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Yangon',
-    year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(new Date());
-  const m = {};
-  for (const p of parts) m[p.type] = p.value;
-  return `${m.year}-${m.month}-${m.day}`;
-}
-
-async function checkAuth() {
+async function adminLogin() {
   try {
-    const r = await api('/api/admin/session');
-    if (r.authenticated) {
-      $('loginScreen').classList.add('hidden');
-      $('adminApp').classList.remove('hidden');
-      initAdmin();
-    } else {
-      $('loginScreen').classList.remove('hidden');
-      $('adminApp').classList.add('hidden');
-    }
-  } catch {}
+    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin: $('pinInput').value }) });
+    showAdmin();
+  } catch (e) { $('pinErr').textContent = e.message; }
 }
 
-async function doAdminLogin() {
-  const pin = $('adminPin').value;
-  if (!pin) { $('loginErr').textContent = 'PIN ထည့်ပါ'; return; }
-  try {
-    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ pin }) });
-    $('adminPin').value = '';
-    $('loginErr').textContent = '';
-    await checkAuth();
-    await setupAdminPush(true);
-  } catch (e) { $('loginErr').textContent = e.message || 'Login မအောင်မြင်ပါ'; }
-}
-
-async function doAdminLogout() {
-  await api('/api/admin/logout', { method: 'POST' });
-  location.reload();
+function showAdmin() {
+  $('adminLogin').classList.add('hidden');
+  $('adminShell').classList.remove('hidden');
+  const today = getMMTToday();
+  $('boardDateInput').value = today; $('impDate').value = today;
+  loadUsers(); loadBoardEditor(); loadSettings(); loadAliases();
+  connectAdminSSE();
 }
 
 async function loadUsers() {
-  try {
-    const users = await api('/api/users');
-    $('usersList').innerHTML = users.length ? users.map(u => `
-      <div class="user-card">
-        <div class="user-info">
-          <div class="name">#${u.id} · ${u.username}</div>
-          <div class="bal">${fmt(u.balance)} Ks</div>
-          ${u.note ? `<div class="note">${u.note}</div>` : ''}
-        </div>
-        <div class="card-actions">
-          <button class="primary sm" onclick="openBalanceModal(${u.id},'${escapeJs(u.username)}')">💰 Balance</button>
-          <button class="ghost sm" onclick="openPwModal(${u.id},'${escapeJs(u.username)}')">🔑 PW</button>
-          <button class="danger sm" onclick="deleteUser(${u.id})">🗑</button>
-        </div>
-      </div>`).join('') : '<div class="empty">User မရှိသေးပါ</div>';
-  } catch (e) { toast(e.message, 'error'); }
+  const users = await api('/api/users');
+  $('usersTbody').innerHTML = users.map(u => `
+    <tr>
+      <td>${u.id}</td><td><b>${u.username}</b></td><td>${fmt(u.balance)}</td><td>${u.note || ''}</td>
+      <td><input id="adj_${u.id}" type="number" style="width:85px" placeholder="+/-"> <button class="primary" onclick="adjBal(${u.id})">Apply</button></td>
+      <td><input id="set_${u.id}" type="number" style="width:90px" value="${u.balance}"> <button class="gold" onclick="setBal(${u.id})">Set</button></td>
+      <td><input id="pw_${u.id}" type="password" style="width:80px" placeholder="new"> <button class="ghost" onclick="resetPw(${u.id})">Reset</button></td>
+      <td><button class="danger" onclick="delUser(${u.id})">Del</button></td>
+    </tr>`).join('');
 }
 
-function openNewUserModal() {
-  editingUserId = null;
-  $('userModalTitle').textContent = 'New User';
-  $('uUsername').value = ''; $('uUsername').disabled = false;
-  $('uPassword').value = ''; $('uBalance').value = '0'; $('uNote').value = '';
-  $('userModal').classList.remove('hidden');
+window.adjBal = async id => { const delta = parseFloat($('adj_'+id).value || 0); if (!delta) return; await api(`/api/users/${id}/balance`, { method:'POST', body:JSON.stringify({ delta, detail:'Admin adjust' }) }); toast('Updated'); loadUsers(); };
+window.setBal = async id => { const balance = parseFloat($('set_'+id).value || 0); await api(`/api/users/${id}/set-balance`, { method:'POST', body:JSON.stringify({ balance }) }); toast('Set'); loadUsers(); };
+window.resetPw = async id => { const password = $('pw_'+id).value; if (!password) return; await api(`/api/users/${id}/password`, { method:'POST', body:JSON.stringify({ password }) }); toast('Password reset'); };
+window.delUser = async id => { if (!confirm('Delete user?')) return; await api(`/api/users/${id}`, { method:'DELETE' }); loadUsers(); };
+
+async function loadBoardEditor() {
+  const bt = $('editBoardType').value;
+  const data = await api(`/api/boards/${bt}`);
+  if (data.meta?.board_date) $('boardDateInput').value = data.meta.board_date;
+  $('boardRowsTbody').innerHTML = (data.rows || []).map(r => `
+    <tr>
+      <td>${r.id}</td>
+      <td><input id="t_${r.id}" value="${r.time_text || ''}" style="width:58px"></td>
+      <td><input id="md_${r.id}" type="date" value="${r.match_date || ''}" style="width:118px"></td>
+      <td><input id="hdp_${r.id}" value="${r.hdp_text || '-'}" style="width:62px"></td>
+      <td><input id="h_${r.id}" value="${r.home || ''}" style="width:95px"></td>
+      <td><input id="a_${r.id}" value="${r.away || ''}" style="width:95px"></td>
+      <td><input id="ahdp_${r.id}" value="${r.away_hdp_text || '-'}" style="width:62px"></td>
+      <td><input id="ou_${r.id}" value="${r.ou_text || '-'}" style="width:62px"></td>
+      <td><input id="hs_${r.id}" value="${r.home_score ?? ''}" style="width:36px">-<input id="as_${r.id}" value="${r.away_score ?? ''}" style="width:36px"></td>
+      <td><input id="ft_${r.id}" type="checkbox" ${r.is_finished ? 'checked' : ''}></td>
+      <td><input id="lk_${r.id}" type="checkbox" ${r.slot_locked ? 'checked' : ''}></td>
+      <td><input id="ext_${r.id}" value="${r.external_fixture_id || ''}" style="width:65px"></td>
+      <td><button class="primary" onclick="saveRow(${r.id})">Save</button></td>
+      <td><button class="danger" onclick="delRow(${r.id})">X</button></td>
+    </tr>`).join('');
 }
 
-async function saveNewUser() {
-  const u = $('uUsername').value.trim();
-  const p = $('uPassword').value;
-  const b = parseFloat($('uBalance').value || 0);
-  const n = $('uNote').value.trim();
-  if (!u) { toast('Username ထည့်ပါ', 'error'); return; }
-  if (p.length < 4) { toast('Password ≥ 4 chars', 'error'); return; }
-  try {
-    await api('/api/users', { method: 'POST', body: JSON.stringify({ username: u, password: p, balance: b, note: n }) });
-    $('userModal').classList.add('hidden');
-    toast('User ဖန်တီးပြီးပါပြီ', 'success');
-    loadUsers();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function deleteUser(id) {
-  if (!confirm('ဤ user ကို ဖျက်မှာ သေချာပါသလား?')) return;
-  try {
-    await api(`/api/users/${id}`, { method: 'DELETE' });
-    toast('ဖျက်ပြီးပါပြီ', 'success');
-    loadUsers();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-function openBalanceModal(id, name) {
-  editingUserId = id;
-  $('balUserName').textContent = name;
-  $('balDelta').value = ''; $('balDetail').value = ''; $('balSet').value = '';
-  $('balanceModal').classList.remove('hidden');
-}
-
-async function doAdjustBalance() {
-  const delta = parseFloat($('balDelta').value || 0);
-  const detail = $('balDetail').value.trim() || 'Admin adjust';
-  if (!delta) { toast('Delta ထည့်ပါ', 'error'); return; }
-  try {
-    await api(`/api/users/${editingUserId}/balance`, { method: 'POST', body: JSON.stringify({ delta, detail }) });
-    $('balanceModal').classList.add('hidden');
-    toast('Balance ပြင်ပြီးပါပြီ', 'success');
-    loadUsers();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function doSetBalance() {
-  const bal = parseFloat($('balSet').value || 0);
-  try {
-    await api(`/api/users/${editingUserId}/set-balance`, { method: 'POST', body: JSON.stringify({ balance: bal }) });
-    $('balanceModal').classList.add('hidden');
-    toast('Balance set ပြီးပါပြီ', 'success');
-    loadUsers();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-function openPwModal(id, name) {
-  editingUserId = id;
-  $('pwUserName').textContent = name;
-  $('pwNew').value = '';
-  $('pwModal').classList.remove('hidden');
-}
-
-async function doResetPw() {
-  const pw = $('pwNew').value;
-  if (pw.length < 4) { toast('Password ≥ 4 chars', 'error'); return; }
-  try {
-    await api(`/api/users/${editingUserId}/password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
-    $('pwModal').classList.add('hidden');
-    toast('Password ပြန်ထည့်ပြီးပါပြီ', 'success');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function loadBoard(type) {
-  try {
-    const data = await api(`/api/boards/${type}`);
-    boardData[type] = data;
-    if (type === currentBoard) renderBoard();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-function setBoardDateFilter(md) {
-  selectedBoardDateFilter = md;
-  renderBoard();
-}
-window.setBoardDateFilter = setBoardDateFilter;
-
-function renderBoard() {
-  const bt = currentBoard;
-  const meta = boardData[bt].meta;
-  const allRows = boardData[bt].rows || [];
-  const dateTabs = boardData[bt].date_tabs || [];
-
-  $('boardMeta').innerHTML = meta ? `
-    <div class="board-meta">
-      <div class="date">Import Date: ${meta.board_date_label || meta.board_date} · ပိတ်ချိန်: ည 11:00 MMT ${Number(meta.is_locked) ? '🔒 ' + (meta.lock_reason || '') : ''}</div>
-      <div class="rules">${meta.rules_text || ''}</div>
-    </div>` : '';
-
-  const tabsHTML = [`<button class="date-tab ${selectedBoardDateFilter === 'ALL' ? 'active' : ''}" onclick="setBoardDateFilter('ALL')">အားလုံး (${allRows.length})</button>`]
-    .concat(dateTabs.map(md => {
-      const cnt = allRows.filter(r => (r.match_date || '') === md).length;
-      const disp = md.length === 10 ? `${md.slice(8, 10)}/${md.slice(5, 7)}/${md.slice(0, 4)}` : md;
-      return `<button class="date-tab ${selectedBoardDateFilter === md ? 'active' : ''}" onclick="setBoardDateFilter('${md}')">${disp} (${cnt})</button>`;
-    }));
-  $('boardDateTabs').innerHTML = tabsHTML.join('');
-
-  const rows = selectedBoardDateFilter === 'ALL'
-    ? allRows
-    : allRows.filter(r => (r.match_date || '') === selectedBoardDateFilter);
-
-  if (!rows.length) {
-    $('boardRows').innerHTML = `<div class="empty">ပွဲစဉ် မရှိသေးပါ</div>`;
-    return;
-  }
-
-  const bdate = meta?.board_date || '';
-  $('boardRows').innerHTML = rows.map(r => {
-    const fin = Number(r.is_finished) === 1;
-    const lock = Number(r.slot_locked) === 1;
-    const score = fin && r.home_score !== null ? `${r.home_score}-${r.away_score}` : '';
-    const showBadge = r.match_date && r.match_date !== bdate;
-    return `
-      <div class="board-row">
-        <div class="board-row-head">
-          <span class="time">${r.time_text || ''} ${showBadge ? `<span class="date-badge">${r.date_badge || r.match_date}</span>` : ''}</span>
-          <span class="teams">${r.home} vs ${r.away}</span>
-          ${fin ? `<span style="color:var(--green);font-weight:700">${score}</span>` : ''}
-          ${lock ? '<span>🔒</span>' : ''}
-        </div>
-        <div class="board-row-lines">
-          <span class="hdp">${r.hdp_text && r.hdp_text !== '-' ? 'Home ' + r.hdp_text : 'Home -'}</span>
-          ${r.away_hdp_text && r.away_hdp_text !== '-' ? '<span class="hdp">Away ' + r.away_hdp_text + '</span>' : ''}
-          ${r.ou_text && r.ou_text !== '-' ? '<span class="ou">OU ' + r.ou_text + '</span>' : ''}
-          <span>ID#${r.id}</span>
-        </div>
-        <div class="board-row-actions">
-          <button class="ghost sm" onclick="openRowModal(${r.id})">✏️ Edit</button>
-          <button class="danger sm" onclick="deleteRow(${r.id})">🗑</button>
-        </div>
-      </div>`;
-  }).join('');
-}
-
-function openRowModal(rowId) {
-  const row = (boardData[currentBoard].rows || []).find(r => r.id === rowId);
-  if (!row) return;
-  editingRowId = rowId;
-  $('editRowId').textContent = rowId;
-  $('eTime').value = row.time_text || '';
-  $('eMatchDate').value = row.match_date || boardData[currentBoard]?.meta?.board_date || todayMMT();
-  $('eHome').value = row.home || '';
-  $('eAway').value = row.away || '';
-  $('eHdp').value = row.hdp_text || '-';
-  $('eAhdp').value = row.away_hdp_text || '-';
-  $('eOu').value = row.ou_text || '-';
-  $('eHs').value = row.home_score ?? '';
-  $('eAs').value = row.away_score ?? '';
-  $('eHo').value = row.home_odds ?? 1.95;
-  $('eAo').value = row.away_odds ?? 1.95;
-  $('eOo').value = row.over_odds ?? 1.95;
-  $('eUo').value = row.under_odds ?? 1.95;
-  $('eFin').value = Number(row.is_finished) === 1 ? '1' : '0';
-  $('eLock').value = Number(row.slot_locked) === 1 ? '1' : '0';
-  $('rowModal').classList.remove('hidden');
-}
-
-async function saveRowEdit() {
-  const payload = {};
-  const setIf = (id, key, isNum = false) => {
-    const v = $(id).value;
-    if (v !== '' && v !== null && v !== undefined) payload[key] = isNum ? Number(v) : v;
+window.saveRow = async id => {
+  const hsRaw = $('hs_'+id).value.trim(), asRaw = $('as_'+id).value.trim();
+  const body = {
+    time_text: $('t_'+id).value.trim(), match_date: $('md_'+id).value.trim(),
+    hdp_text: $('hdp_'+id).value.trim(), home: $('h_'+id).value.trim(), away: $('a_'+id).value.trim(),
+    away_hdp_text: $('ahdp_'+id).value.trim(), ou_text: $('ou_'+id).value.trim(),
+    home_score: hsRaw === '' ? null : parseInt(hsRaw, 10), away_score: asRaw === '' ? null : parseInt(asRaw, 10),
+    is_finished: $('ft_'+id).checked ? 1 : 0, slot_locked: $('lk_'+id).checked ? 1 : 0,
+    external_fixture_id: $('ext_'+id).value.trim(),
   };
-  setIf('eTime', 'time_text'); setIf('eMatchDate', 'match_date');
-  setIf('eHome', 'home'); setIf('eAway', 'away');
-  setIf('eHdp', 'hdp_text'); setIf('eAhdp', 'away_hdp_text'); setIf('eOu', 'ou_text');
-  setIf('eHo', 'home_odds', true); setIf('eAo', 'away_odds', true);
-  setIf('eOo', 'over_odds', true); setIf('eUo', 'under_odds', true);
-  setIf('eFin', 'is_finished', true); setIf('eLock', 'slot_locked', true);
-  if ($('eHs').value !== '') payload.home_score = Number($('eHs').value);
-  if ($('eAs').value !== '') payload.away_score = Number($('eAs').value);
+  const res = await api(`/api/admin/boards/rows/${id}`, { method:'PATCH', body:JSON.stringify(body) });
+  toast(`Saved (auto-settled: ${res.settled || 0})`);
+  loadBoardEditor();
+  if (res.settled) loadUsers();
+};
+window.delRow = async id => { await api(`/api/admin/boards/rows/${id}`, { method:'DELETE' }); loadBoardEditor(); };
 
-  try {
-    await api(`/api/admin/boards/rows/${editingRowId}`, { method: 'PATCH', body: JSON.stringify(payload) });
-    $('rowModal').classList.add('hidden');
-    toast('Row ပြင်ပြီးပါပြီ', 'success');
-    await loadBoard(currentBoard);
-  } catch (e) { toast(e.message, 'error'); }
+async function loadSettle() {
+  const slips = await api('/api/slips');
+  $('settleList').innerHTML = slips.map(s => `
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <div><b>#${s.id} · ${s.username} · ${s.slip_type}</b> · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} <span class="badge ${s.status}">${s.status}</span></div>
+        <div class="row" style="margin:0">
+          <button class="primary" onclick="settleSlip(${s.id},'WIN')">WIN</button>
+          <button class="danger" onclick="settleSlip(${s.id},'LOSE')">LOSE</button>
+          <button class="ghost" onclick="settleSlip(${s.id},'DRAW')">DRAW</button>
+          <button class="ghost" onclick="settleSlip(${s.id},'PENDING')">PENDING</button>
+        </div>
+      </div>
+      ${(s.legs||[]).map(l => `<div style="font-size:12px;color:var(--muted)">• ${l.label} (${l.outcome||'PENDING'})</div>`).join('')}
+    </div>`).join('');
 }
-
-async function deleteRow(rowId) {
-  if (!confirm(`Row #${rowId} ကို ဖျက်မှာ သေချာပါသလား?`)) return;
-  try {
-    await api(`/api/admin/boards/rows/${rowId}`, { method: 'DELETE' });
-    toast('ဖျက်ပြီးပါပြီ', 'success');
-    await loadBoard(currentBoard);
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function removeAllMatches() {
-  const bt = currentBoard;
-  const count = (boardData[bt]?.rows || []).length;
-  if (!confirm(`${bt} ဇယားထဲက ပွဲစဉ်အားလုံး (${count} ပွဲ) ကို ဖျက်မှာ သေချာပါသလား? (Goal Score Tab မှတ်တမ်း မပျက်ပါ)`)) return;
-  const btn = $('removeAllMatchesBtn');
-  btn.disabled = true;
-  try {
-    const res = await api(`/api/admin/boards/${bt}/rows`, { method: 'DELETE' });
-    selectedBoardDateFilter = 'ALL';
-    toast(`${bt} ပွဲစဉ် ${res.deleted ?? count} ပွဲ ဖျက်ပြီးပါပြီ`, 'success');
-    await loadBoard(bt);
-  } catch (e) { toast(e.message, 'error'); }
-  finally { btn.disabled = false; }
-}
-
-async function bulkAppend() {
-  const txt = $('bulkText').value.trim();
-  if (!txt) { toast('Bulk text ထည့်ပါ', 'error'); return; }
-  const t = $('bulkTime').value.trim() || '22:00';
-  const md = $('bulkDate').value || null;
-  try {
-    const res = await api(`/api/admin/boards/${currentBoard}/bulk`, {
-      method: 'POST',
-      body: JSON.stringify({ time_text: t, match_date: md, bulk_text: txt }),
-    });
-    $('bulkText').value = '';
-    toast(`${res.added} ပွဲစဉ် ထည့်ပြီးပါပြီ`, 'success');
-    await loadBoard(currentBoard);
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function publishBoard() {
-  try {
-    await api(`/api/admin/boards/${currentBoard}/publish`, { method: 'POST', body: JSON.stringify({}) });
-    toast('Publish လုပ်ပြီးပါပြီ', 'success');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function syncScores() {
-  const btn = $('syncScoresBtn');
-  btn.disabled = true; btn.textContent = '⏳ Syncing...';
-  try {
-    const res = await api('/api/admin/sync-scores', { method: 'POST' });
-    toast(`Sync: ${res.updated} updated, ${res.settled} settled`, 'success');
-    await loadBoard(currentBoard);
-  } catch (e) { toast(e.message, 'error'); }
-  finally { btn.disabled = false; btn.textContent = '🔄 Sync Scores'; }
-}
-
-async function autoSettleAll(btnId) {
-  const btn = $(btnId);
-  btn.disabled = true;
-  try {
-    const res = await api('/api/admin/auto-settle', { method: 'POST' });
-    toast(`Auto settle: ${res.settled} slips`, 'success');
-    if (currentTab === 'settle') loadPendingSlips();
-    await loadBoard(currentBoard);
-  } catch (e) { toast(e.message, 'error'); }
-  finally { btn.disabled = false; }
-}
-
-async function loadPendingSlips() {
-  try {
-    const all = await api('/api/slips');
-    const pending = all.filter(s => (s.status || '').toUpperCase() === 'PENDING');
-    if (!pending.length) {
-      $('pendingSlips').innerHTML = '<div class="empty">Pending slip မရှိပါ</div>';
-      return;
-    }
-    $('pendingSlips').innerHTML = pending.map(s => {
-      const legsHTML = (s.legs || []).map(l => `
-        <div class="leg-mini">
-          <span>${l.label || ''}</span>
-          <span style="color:var(--gold)">${l.outcome || 'PENDING'} ${l.pct ? '(' + l.pct + '%)' : ''}</span>
-        </div>`).join('');
-      const bdAdv = s.slip_type === 'BD' ? `<button class="ghost sm" onclick="openBdSettleModal(${s.id})">Advanced</button>` : '';
-      return `
-        <div class="slip">
-          <div class="slip-head"><span>#${s.id} · ${s.username || 'user'} · ${s.slip_type}</span><span style="color:var(--gold)">PENDING</span></div>
-          <div class="slip-meta"><span>Stake ${fmt(s.stake)}</span><span>${s.created_at || ''}</span></div>
-          ${legsHTML}
-          <div class="settle-actions">
-            <button class="win-btn sm" onclick="forceSettle(${s.id},'WIN')">WIN</button>
-            <button class="lose-btn sm" onclick="forceSettle(${s.id},'LOSE')">LOSE</button>
-            <button class="ghost sm" onclick="forceSettle(${s.id},'DRAW')">DRAW</button>
-            ${bdAdv}
-          </div>
-        </div>`;
-    }).join('');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function forceSettle(slipId, status) {
-  if (!confirm(`Slip #${slipId} → ${status}?`)) return;
-  try {
-    const res = await api(`/api/slips/${slipId}/settle`, { method: 'POST', body: JSON.stringify({ status }) });
-    toast(`Settled: ${res.status}`, 'success');
-    loadPendingSlips();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-function openBdSettleModal(slipId) {
-  currentBdSlipId = slipId;
-  $('bdSlipId').textContent = slipId;
-  $('bdOutcome').value = 'WIN';
-  $('bdPct').value = '';
-  $('bdSettleModal').classList.remove('hidden');
-}
-
-async function applyBdSettle() {
-  const outcome = $('bdOutcome').value;
-  const pct = parseFloat($('bdPct').value || 0);
-  const all = await api('/api/slips');
-  const slip = all.find(s => s.id === currentBdSlipId);
-  if (!slip) { toast('Slip မတွေ့ပါ', 'error'); return; }
-  const legs = slip.legs || [];
-  if (legs.length) {
-    legs[0].outcome = outcome === 'WIN_PCT' ? 'PLUS_PCT' : outcome === 'LOSE_PCT' ? 'MINUS_PCT' : outcome;
-    if (pct > 0) legs[0].pct = pct;
-  }
-  const apiStatus = outcome === 'WIN_PCT' ? 'WIN' : outcome === 'LOSE_PCT' ? 'LOSE' : outcome;
-  try {
-    const res = await api(`/api/slips/${currentBdSlipId}/settle`, { method: 'POST', body: JSON.stringify({ status: apiStatus, legs }) });
-    $('bdSettleModal').classList.add('hidden');
-    toast(`Settled: ${res.status}`, 'success');
-    loadPendingSlips();
-  } catch (e) { toast(e.message, 'error'); }
-}
+window.settleSlip = async (id, status) => { await api(`/api/slips/${id}/settle`, { method:'POST', body:JSON.stringify({ status }) }); toast('Settled'); loadSettle(); loadUsers(); };
 
 async function loadSummary() {
-  try {
-    const data = await api('/api/admin/summary');
-    const renderCard = (d, title) => `
-      <div class="summary-card">
-        <h4>${title}</h4>
-        <div class="summary-grid">
-          <div class="lbl">Slips</div><div class="val">${d.slip_count}</div>
-          <div class="lbl">MIX · BD</div><div class="val">${d.mix_count} · ${d.bd_count}</div>
-          <div class="lbl">Plus</div><div class="val plus">+${fmt(d.total_plus)}</div>
-          <div class="lbl">Minus</div><div class="val minus">-${fmt(d.total_minus)}</div>
-          <div class="lbl">Cashback</div><div class="val gold">${fmt(d.total_cashback)}</div>
-          <div class="lbl">User Net</div><div class="val ${d.net_user >= 0 ? 'plus' : 'minus'}">${d.net_user >= 0 ? '+' : ''}${fmt(d.net_user)}</div>
-          <div class="lbl">Admin Net</div><div class="val ${d.net_admin >= 0 ? 'plus' : 'minus'}">${d.net_admin >= 0 ? '+' : ''}${fmt(d.net_admin)}</div>
-        </div>
-      </div>`;
-    $('summaryDaily').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📅 Daily</h3>' + ((data.daily || []).length ? data.daily.map(d => renderCard(d, d.date)).join('') : '<div class="empty">မရှိသေးပါ</div>');
-    $('summaryWeekly').innerHTML = '<h3 style="color:var(--gold);margin:8px 0">📆 Weekly</h3>' + ((data.weekly || []).length ? data.weekly.map(d => renderCard(d, d.week_label || d.week)).join('') : '<div class="empty">မရှိသေးပါ</div>');
-  } catch (e) { toast(e.message, 'error'); }
+  const data = await api('/api/admin/summary');
+  const rows = currentSummaryMode === 'weekly' ? (data.weekly || []) : (data.daily || []);
+  const tot = rows.reduce((a, r) => {
+    a.slips += Number(r.slip_count || 0); a.plus += Number(r.total_plus || 0);
+    a.minus += Number(r.total_minus || 0); a.cb += Number(r.total_cashback || 0);
+    a.adminNet += Number(r.net_admin || 0); return a;
+  }, { slips:0, plus:0, minus:0, cb:0, adminNet:0 });
+  $('summaryTotals').innerHTML = `
+    <div class="stat-box"><div class="lbl">Slips</div><div class="val">${fmt(tot.slips)}</div></div>
+    <div class="stat-box"><div class="lbl">User Win (+)</div><div class="val" style="color:#34d399">+${fmt(tot.plus)}</div></div>
+    <div class="stat-box"><div class="lbl">User Lose (-)</div><div class="val" style="color:#fca5a5">-${fmt(tot.minus)}</div></div>
+    <div class="stat-box"><div class="lbl">MIX Cashback</div><div class="val">${fmt(tot.cb)}</div></div>
+    <div class="stat-box"><div class="lbl">Admin Net</div><div class="val">${fmt(tot.adminNet)}</div></div>`;
+  if (currentSummaryMode === 'weekly') {
+    $('summaryThead').innerHTML = '<th>Week</th><th>Slips</th><th>MIX (+/-)</th><th>BD (+/-)</th><th>Cashback</th><th>User Net</th><th>Admin Net</th>';
+    $('summaryTbody').innerHTML = rows.map(r => `<tr><td>${r.week_label}</td><td>${r.slip_count}</td><td>+${fmt(r.mix_plus)} / -${fmt(r.mix_minus)}</td><td>+${fmt(r.bd_plus)} / -${fmt(r.bd_minus)}</td><td>${fmt(r.mix_cashback)}</td><td>${fmt(r.net_user)}</td><td><b>${fmt(r.net_admin)}</b></td></tr>`).join('') || '<tr><td colspan="7">No data</td></tr>';
+  } else {
+    $('summaryThead').innerHTML = '<th>Date</th><th>Slips</th><th>MIX (+/-)</th><th>BD (+/-)</th><th>Cashback</th><th>User Net</th><th>Admin Net</th>';
+    $('summaryTbody').innerHTML = rows.map(r => `<tr><td>${r.date}</td><td>${r.slip_count}</td><td>+${fmt(r.mix_plus)} / -${fmt(r.mix_minus)}</td><td>+${fmt(r.bd_plus)} / -${fmt(r.bd_minus)}</td><td>${fmt(r.mix_cashback)}</td><td>${fmt(r.net_user)}</td><td><b>${fmt(r.net_admin)}</b></td></tr>`).join('') || '<tr><td colspan="7">No data</td></tr>';
+  }
 }
 
 async function loadAdminStatements() {
-  try {
-    const data = await api('/api/admin/statements');
-    const dates = data.dates || [];
-    if (!dates.length) { $('adminStatements').innerHTML = '<div class="empty">မှတ်တမ်း မရှိသေးပါ</div>'; return; }
-    $('adminStatements').innerHTML = dates.map(d => {
-      const usersHTML = Object.entries(d.users || {}).map(([uname, u]) => `
-        <div class="u-row">
-          <span>${uname} (${u.count})</span>
-          <span><span style="color:var(--green)">+${fmt(u.plus)}</span> / <span style="color:var(--red)">-${fmt(u.minus)}</span></span>
-        </div>`).join('');
-      return `
-        <div class="stmt-date">
-          <div class="stmt-date-head">
-            <span>${d.date}</span>
-            <span><span style="color:var(--green)">+${fmt(d.plus_total)}</span> / <span style="color:var(--red)">-${fmt(d.minus_total)}</span></span>
-          </div>
-          <div class="card-meta">
-            <span>MIX: ${d.mix_count} (${fmt(d.mix_plus)} / ${fmt(d.mix_minus)})</span>
-            <span>BD: ${d.bd_count} (${fmt(d.bd_plus)} / ${fmt(d.bd_minus)})</span>
-          </div>
-          <div class="stmt-users">${usersHTML}</div>
-        </div>`;
-    }).join('');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-// ============ MONEY IN/OUT ============
-
-function setMoneyAdminTab(tab) {
-  moneyAdminTab = tab;
-  document.querySelectorAll('.money-admin-tab').forEach(b =>
-    b.classList.toggle('active', b.dataset.mtab === tab));
-  loadMoneyAdmin();
+  const data = await api('/api/admin/statements');
+  $('adminStatements').innerHTML = (data.dates || []).map(d => `
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><b>${d.date}</b><span>+${fmt(d.plus_total)} / -${fmt(d.minus_total)}</span></div>
+      ${(d.slips||[]).map(s => `<div style="font-size:12px;padding:4px 0;border-top:1px dashed var(--border)">#${s.id} · <b>${s.username}</b> · ${s.slip_type} · Stake ${fmt(s.stake)} · Net ${fmt(s.net_payout)} · <span class="badge ${s.status}">${s.status}</span></div>`).join('')}
+    </div>`).join('') || '<div class="card">No statements</div>';
 }
 
 async function loadMoneyAdmin() {
-  const el = $('moneyAdminList');
-  el.innerHTML = '<div class="empty">⏳ Loading...</div>';
-  try {
-    let path = '/api/admin/money/in';
-    if (moneyAdminTab === 'out') path = '/api/admin/money/out';
-    else if (moneyAdminTab === 'paid') path = '/api/admin/money/paid';
-    const data = await api(path);
-    const rows = data.requests || [];
-    if (!rows.length) { el.innerHTML = '<div class="empty">မရှိသေးပါ</div>'; return; }
-
-    el.innerHTML = rows.map(r => {
-      const isDep = r.type === 'DEPOSIT';
-      const st = (r.status || 'PENDING').toUpperCase();
-      const actions = moneyAdminTab === 'in'
-        ? `<button class="primary sm" onclick="approveMoney(${r.id})">✅ လက်ခံ</button>
-           <button class="danger sm" onclick="rejectMoney(${r.id})">❌ ပယ်ဖျက်</button>`
-        : moneyAdminTab === 'out'
-          ? `<button class="primary sm" onclick="markPaid(${r.id})">💸 ငွေသားထည့်ပြီး</button>
-             <button class="danger sm" onclick="rejectMoney(${r.id})">❌ ပယ်ဖျက်</button>`
-          : '';
-      const extra = isDep
-        ? `<div class="card-meta money-kv"><span>Receipt last5: <b>${r.last5 || '-'}</b></span></div>`
-        : `<div class="card-meta money-kv"><span>KPay Ph: <b>${r.kpay_ph || '-'}</b></span><span>Name: <b>${r.kpay_name || '-'}</b></span></div>`;
-      const rej = st === 'REJECTED' && r.reject_reason
-        ? `<div class="card-meta money-kv"><span style="color:#fca5a5">Reason: ${r.reject_reason}</span></div>` : '';
-      const processed = r.processed_at
-        ? `<div class="card-meta money-kv"><span>Processed: ${r.processed_at}</span></div>` : '';
-      return `
-        <div class="card">
-          <div class="card-meta money-kv" style="font-size:13px">
-            <span><b>#${r.id}</b> · ${r.username || 'user' + r.user_id} · ${isDep ? 'ငွေထည့်' : 'ငွေထုတ်'}</span>
-            <span style="color:var(--gold);font-weight:700">${fmt(r.amount)} Ks</span>
-            <span class="money-status-badge ${st}">${st}</span>
-          </div>
-          ${extra}
-          <div class="card-meta money-kv"><span>${r.created_at || ''}</span></div>
-          ${processed}
-          ${rej}
-          <div class="card-actions">${actions}</div>
-        </div>`;
-    }).join('');
-  } catch (e) {
-    el.innerHTML = `<div class="empty" style="color:#f87171">${e.message}</div>`;
+  const endpoint = currentMoneyTab === 'in' ? '/api/admin/money/in' : (currentMoneyTab === 'out' ? '/api/admin/money/out' : '/api/admin/money/paid');
+  const data = await api(endpoint);
+  const rows = data.requests || [];
+  if (currentMoneyTab === 'in') {
+    $('moneyThead').innerHTML = '<th>ID</th><th>User</th><th>Amount</th><th>Last5</th><th>Time</th><th>Action</th>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td>${r.last5||''}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="approveMoney(${r.id})">Approve</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="6">Pending ငွေသွင်း မရှိပါ</td></tr>';
+  } else if (currentMoneyTab === 'out') {
+    $('moneyThead').innerHTML = '<th>ID</th><th>User</th><th>Amount</th><th>KPay Ph</th><th>Account Name</th><th>Time</th><th>Action</th>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td>${r.kpay_ph||r.account_no||''}</td><td>${r.kpay_name||r.account_name||''}</td><td>${r.created_at||''}</td><td><button class="primary" onclick="paidMoney(${r.id})">Paid</button> <button class="danger" onclick="rejectMoney(${r.id})">Reject</button></td></tr>`).join('') || '<tr><td colspan="7">Pending ငွေထုတ် မရှိပါ</td></tr>';
+  } else {
+    $('moneyThead').innerHTML = '<th>ID</th><th>Type</th><th>User</th><th>Amount</th><th>Status</th><th>Reason/Note</th><th>Time</th>';
+    $('moneyTbody').innerHTML = rows.map(r => `<tr><td>#${r.id}</td><td>${r.type||r.req_type}</td><td><b>${r.username}</b></td><td>${fmt(r.amount)} Ks</td><td><span class="badge ${r.status}">${r.status}</span></td><td>${r.reject_reason||r.admin_note||''}</td><td>${r.processed_at||r.created_at||''}</td></tr>`).join('') || '<tr><td colspan="7">History မရှိပါ</td></tr>';
   }
 }
+window.approveMoney = async id => { await api(`/api/admin/money/${id}/approve`, { method:'POST' }); toast('Approved'); loadMoneyAdmin(); loadUsers(); };
+window.paidMoney = async id => { await api(`/api/admin/money/${id}/paid`, { method:'POST' }); toast('Paid'); loadMoneyAdmin(); loadUsers(); };
+window.rejectMoney = async id => { const reason = prompt('Reject reason (optional):') || ''; await api(`/api/admin/money/${id}/reject`, { method:'POST', body:JSON.stringify({ reason }) }); toast('Rejected'); loadMoneyAdmin(); };
 
-async function approveMoney(rid) {
-  if (!confirm(`#${rid} ကို လက်ခံပြီး User balance ထဲ ငွေထည့်မှာ သေချာပါသလား?`)) return;
+async function previewImport() {
+  const bt = $('impBoardType').value, date = $('impDate').value, league_id = $('impLeagueId').value.trim() || null;
+  $('impStatus').textContent = 'Loading fixtures...';
   try {
-    await api(`/api/admin/money/${rid}/approve`, { method: 'POST' });
-    toast('လက်ခံပြီးပါပြီ · User balance ထည့်ပြီး', 'success');
-    loadMoneyAdmin();
-  } catch (e) { toast(e.message, 'error'); }
+    const res = await api('/api/admin/import-preview', { method:'POST', body:JSON.stringify({ board_type: bt, date, league_id }) });
+    previewFixtures = res.fixtures || [];
+    $('impStatus').textContent = `Found ${res.count} fixtures (${res.date} + next day early MMT)`;
+    $('impLeaguesList').innerHTML = (res.leagues || []).map(lg => `
+      <div class="league-card">
+        <div class="league-head"><span>${lg.index}. ${lg.league_label} (${lg.count})</span><button class="ghost" onclick="toggleLeague('${lg.league_label.replace(/'/g,"\\'")}')">Toggle All</button></div>
+        ${lg.matches.map(m => `<div class="fx-row"><label><input type="checkbox" class="fx-chk" data-id="${m.id}" ${m.already_imported ? '' : 'checked'}><span><b>${m.time}</b>${m.is_next_day ? `<span class="date-badge">${m.date_badge}</span>` : ''} · ${m.home_local} vs ${m.away_local}</span></label><span class="${m.already_imported ? 'alias-warn' : 'alias-ok'}">${m.already_imported ? 'Imported' : 'New'}</span></div>`).join('')}
+      </div>`).join('') || '<div style="color:var(--muted)">No fixtures</div>';
+  } catch (e) { $('impStatus').textContent = e.message; toast(e.message, 'error'); }
 }
-
-async function rejectMoney(rid) {
-  const reason = prompt('ပယ်ဖျက်ရသည့် အကြောင်းရင်း (User ကို ပြပါမည်):', 'ငွေလွှဲပြေစာ မတွေ့ပါ');
-  if (reason === null) return;
-  try {
-    await api(`/api/admin/money/${rid}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
-    toast('ပယ်ဖျက်ပြီးပါပြီ', 'success');
-    loadMoneyAdmin();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function markPaid(rid) {
-  if (!confirm(`#${rid} ကို User ဆီ ငွေလွှဲပြီးပြီလား? "ငွေသားများ ထည့်သွင်းပေးပြီးပါပြီ" မှတ်မည်`)) return;
-  try {
-    await api(`/api/admin/money/${rid}/paid`, { method: 'POST' });
-    toast('မှတ်တမ်းတင်ပြီးပါပြီ · User ကို Noti ပို့ပြီး', 'success');
-    loadMoneyAdmin();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function loadMoneySettings() {
-  try {
-    const s = await api('/api/admin/settings');
-    $('setKpayPh').value = s.kpay_deposit_ph || '';
-    $('setKpayName').value = s.kpay_deposit_name || '';
-    $('setSupportPhone').value = s.support_phone || '';
-  } catch (e) { /* ignore if endpoint not yet has fields */ }
-}
-
-async function saveMoneySettings() {
-  try {
-    await api('/api/admin/settings', {
-      method: 'POST',
-      body: JSON.stringify({
-        kpay_deposit_ph: $('setKpayPh').value.trim(),
-        kpay_deposit_name: $('setKpayName').value.trim(),
-        support_phone: $('setSupportPhone').value.trim(),
-      }),
-    });
-    toast('Money settings သိမ်းပြီးပါပြီ', 'success');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function importPreview() {
-  const bt = $('importBoard').value;
-  const dt = $('importDate').value || todayMMT();
-  const lg = $('importLeague').value.trim() || null;
-  $('importResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
-
-  try {
-    const resp = await fetch('/api/admin/import-preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      signal: controller.signal,
-      body: JSON.stringify({ board_type: bt, date: dt, league_id: lg }),
-    });
-    const text = await resp.text();
-    let res = {};
-    try { res = JSON.parse(text); } catch (_) {}
-
-    if (!resp.ok) {
-      let detail = res.detail || res.message || text || `HTTP ${resp.status}`;
-      detail = typeof detail === 'string' ? detail : JSON.stringify(detail);
-      throw new Error(detail);
+window.toggleLeague = label => {
+  document.querySelectorAll('.league-card').forEach(card => {
+    if (card.querySelector('.league-head').textContent.includes(label)) {
+      const chks = [...card.querySelectorAll('.fx-chk')];
+      const allOn = chks.every(c => c.checked);
+      chks.forEach(c => c.checked = !allOn);
     }
+  });
+};
 
-    if (!res.fixtures || !res.fixtures.length) {
-      $('importResults').innerHTML = '<div class="empty">ပွဲစဉ် မတွေ့ပါ</div>';
-      return;
-    }
-
-    const fixtureById = new Map(res.fixtures.map(f => [String(f.id), f]));
-    const leagues = Array.isArray(res.leagues) && res.leagues.length
-      ? res.leagues
-      : [{ index: 1, league_label: 'All Matches', count: res.fixtures.length, matches: res.fixtures }];
-
-    let activeImportTarget = bt;
-
-    const renderImportUI = () => {
-      $('importResults').innerHTML = `
-        <div class="import-tabs">
-          <button id="tabImportMix" class="${activeImportTarget === 'MIX' ? 'primary' : 'ghost'} sm" style="flex:1">Mix အတွက် ပွဲထည့်မယ်</button>
-          <button id="tabImportBd" class="${activeImportTarget === 'BD' ? 'primary' : 'ghost'} sm" style="flex:1">BD အတွက်ပွဲထည့်မယ်</button>
-        </div>
-        <div class="card-meta" style="margin:10px 0">
-          <span>${res.count} ပွဲစဉ် · Import Date: ${res.date} (ညနေ + နောက်နေ့မနက်အစောပိုင်း) · MMT</span>
-          <button id="importSelectedBtn" class="primary sm">ရွေးထားသော ပွဲများ ${activeImportTarget} သို့ Import</button>
-        </div>
-        ${leagues.map((lgGroup, gIdx) => `
-          <div class="league-group" data-group="${gIdx}">
-            <div class="league-head">
-              <span>${lgGroup.index}/ ${lgGroup.league_label} (${lgGroup.count})</span>
-              <button type="button" class="ghost sm league-toggle-btn" data-group="${gIdx}">Select All</button>
-            </div>
-            ${(lgGroup.matches || []).map(f => `
-              <div class="import-fixture">
-                <input type="checkbox" class="import-chk" data-id="${f.id}" ${f.already_imported ? 'disabled' : ''}>
-                <div class="fx-info">
-                  <div>${f.home_local} vs ${f.away_local}</div>
-                  <small>
-                    ${f.is_next_day ? `<span class="date-badge">${f.date_badge || f.match_date_mmt}</span> ` : ''}
-                    ${f.time} MMT
-                    ${f.finished ? '· FT ' + (f.home_score ?? '') + '-' + (f.away_score ?? '') : ''}
-                    ${f.already_imported ? '· (already imported)' : ''}
-                  </small>
-                  <small style="opacity:.6">${f.home_api} vs ${f.away_api}</small>
-                </div>
-              </div>`).join('')}
-          </div>`).join('')}`;
-
-      $('tabImportMix').onclick = () => { activeImportTarget = 'MIX'; $('importBoard').value = 'MIX'; renderImportUI(); };
-      $('tabImportBd').onclick = () => { activeImportTarget = 'BD'; $('importBoard').value = 'BD'; renderImportUI(); };
-
-      document.querySelectorAll('.league-toggle-btn').forEach(btn => {
-        btn.onclick = () => {
-          const grp = document.querySelector(`.league-group[data-group="${btn.dataset.group}"]`);
-          if (!grp) return;
-          const chks = Array.from(grp.querySelectorAll('.import-chk:not(:disabled)'));
-          const allChecked = chks.length > 0 && chks.every(c => c.checked);
-          chks.forEach(c => { c.checked = !allChecked; });
-          btn.textContent = allChecked ? 'Select All' : 'Deselect';
-        };
-      });
-
-      $('importSelectedBtn').onclick = () => {
-        const chks = document.querySelectorAll('.import-chk:checked');
-        const chosen = Array.from(chks).map(c => fixtureById.get(String(c.dataset.id))).filter(Boolean);
-        doImportSelected(chosen, activeImportTarget, res.date || $('importDate').value || null);
-      };
-    };
-
-    renderImportUI();
-  } catch (err) {
-    let msg = (err && err.message) ? err.message : String(err);
-    if (err && err.name === 'AbortError') msg = 'Request timeout (60s)';
-    $('importResults').innerHTML = `<div class="empty" style="color:#f87171;text-align:left;white-space:pre-wrap;word-break:break-word">Error: ${msg}</div>`;
-  } finally {
-    clearTimeout(timer);
-  }
+async function importSelected() {
+  const bt = $('impBoardType').value, date = $('impDate').value;
+  const checkedIds = new Set([...document.querySelectorAll('.fx-chk:checked')].map(c => c.dataset.id));
+  const chosen = previewFixtures.filter(f => checkedIds.has(String(f.id)));
+  if (!chosen.length) { toast('ပွဲစဉ် ရွေးပါ', 'error'); return; }
+  const res = await api('/api/admin/import-selected', { method:'POST', body:JSON.stringify({ board_type: bt, date, fixtures: chosen, only_missing: true }) });
+  toast(`Imported ${res.added} (skipped ${res.skipped})`);
+  loadBoardEditor();
 }
 
-async function doImportSelected(fixtures, targetBoard, importDate = null) {
-  if (!fixtures.length) { toast('ရွေးထားသော ပွဲစဉ် မရှိပါ', 'error'); return; }
-  const bt = targetBoard || $('importBoard').value;
-  const dt = importDate || $('importDate').value || todayMMT();
-  try {
-    const res = await api('/api/admin/import-selected', {
-      method: 'POST',
-      body: JSON.stringify({ board_type: bt, date: dt, fixtures, only_missing: true }),
-    });
-    toast(`${bt} Import (${res.board_date || ''}): ${res.added} added, ${res.skipped} skipped`, 'success');
-    $('importResults').innerHTML = '';
-    currentBoard = bt;
-    $('boardSelector').value = bt;
-    selectedBoardDateFilter = 'ALL';
-    await loadBoard(bt);
-  } catch (e) { toast(e.message, 'error'); }
+async function loadApiTeams() {
+  const date = $('impDate').value, league_id = $('impLeagueId').value.trim();
+  const q = new URLSearchParams(); if (date) q.set('date', date); if (league_id) q.set('league_id', league_id);
+  const res = await api('/api/admin/api-team-names?' + q.toString());
+  $('apiTeamsTbody').innerHTML = (res.unique_teams || []).map(t => `<tr><td>${t.api_name}</td><td>${t.local_name}</td><td>${t.has_alias ? '<span class="alias-ok">Mapped</span>' : '<span class="alias-warn">Missing</span>'}</td></tr>`).join('');
 }
 
 async function loadAliases() {
-  try {
-    const rows = await api('/api/admin/aliases');
-    $('aliasesList').innerHTML = rows.length ? rows.map(r => `
-      <div class="alias-row">
-        <div><div class="local">${r.local_name}</div><div class="api">← ${r.api_name}</div></div>
-        <button class="danger sm" onclick="deleteAlias(${r.id})">🗑</button>
-      </div>`).join('') : '<div class="empty">Alias မရှိသေးပါ</div>';
-  } catch (e) { toast(e.message, 'error'); }
+  const rows = await api('/api/admin/aliases');
+  $('aliasesTbody').innerHTML = rows.map(r => `<tr><td>${r.local_name}</td><td>${r.api_name}</td><td><button class="danger" onclick="delAlias(${r.id})">X</button></td></tr>`).join('');
 }
-
-async function addAlias() {
-  const apiN = $('aliasApi').value.trim();
-  const localN = $('aliasLocal').value.trim();
-  if (!apiN || !localN) { toast('နှစ်ခုလုံး ဖြည့်ပါ', 'error'); return; }
-  try {
-    await api('/api/admin/aliases', { method: 'POST', body: JSON.stringify({ api_name: apiN, local_name: localN }) });
-    $('aliasApi').value = ''; $('aliasLocal').value = '';
-    toast('Alias ထည့်ပြီးပါပြီ', 'success');
-    loadAliases();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function deleteAlias(id) {
-  if (!confirm('ဖျက်မှာ သေချာပါသလား?')) return;
-  try {
-    await api(`/api/admin/aliases/${id}`, { method: 'DELETE' });
-    toast('ဖျက်ပြီးပါပြီ', 'success');
-    loadAliases();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function fetchApiTeamNames() {
-  const dt = $('apiTeamDate').value || todayMMT();
-  $('apiTeamResults').innerHTML = '<div class="empty">⏳ Loading...</div>';
-  try {
-    const res = await api('/api/admin/api-team-names?date=' + encodeURIComponent(dt));
-    const teams = res.unique_teams || [];
-    if (!teams.length) {
-      $('apiTeamResults').innerHTML = '<div class="empty">အသင်းနာမည် မတွေ့ပါ</div>';
-      return;
-    }
-    $('apiTeamResults').innerHTML = `
-      <div class="card-meta">ရက်စွဲ: ${res.date_used} · အသင်း ${res.unique_team_count} သင်း</div>
-      ${teams.map(t => `
-        <div class="alias-row">
-          <div>
-            <div class="local">${t.local_name} ${t.has_alias ? '✅' : '⚠️'}</div>
-            <div class="api">${t.api_name}</div>
-          </div>
-          <button class="primary sm" onclick="prefillAlias('${escapeJs(t.api_name)}')">
-            ${t.has_alias ? 'ပြင်မည်' : 'Alias ထည့်'}
-          </button>
-        </div>
-      `).join('')}
-    `;
-  } catch (e) {
-    $('apiTeamResults').innerHTML = `<div class="empty" style="color:#f87171">Error: ${e.message}</div>`;
-  }
-}
-
-window.prefillAlias = function(apiName) {
-  $('aliasApi').value = apiName;
-  $('aliasLocal').focus();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-};
+window.delAlias = async id => { await api(`/api/admin/aliases/${id}`, { method:'DELETE' }); loadAliases(); };
 
 async function loadSettings() {
-  try {
-    const s = await api('/api/admin/settings');
-    $('apiUrl').value = s.football_api_url || '';
-    $('apiKey').value = s.football_api_key || '';
-    $('setKpayPh').value = s.kpay_deposit_ph || '';
-    $('setKpayName').value = s.kpay_deposit_name || '';
-    $('setSupportPhone').value = s.support_phone || '';
-    const ps = await api('/api/admin/push-stats');
-    const vapidLen = ps.vapid_public_len ?? '-';
-    $('pushStats').textContent = `Push subscriptions: ${ps.subscriptions} (Admin: ${ps.admin_subscriptions}, User: ${ps.user_subscriptions}) · WebPush: ${ps.webpush_available ? '✅' : '❌'} · VAPID: ${vapidLen} chars`;
-  } catch (e) { toast(e.message, 'error'); }
+  const cfg = await api('/api/admin/settings');
+  $('cfgApiUrl').value = cfg.football_api_url || ''; $('cfgApiKey').value = cfg.football_api_key || '';
+  $('cfgKpayPh').value = cfg.kpay_deposit_ph || ''; $('cfgKpayName').value = cfg.kpay_deposit_name || '';
+  $('cfgSupportPhone').value = cfg.support_phone || ''; $('cfgPayInfo').value = cfg.money_payment_info || '';
 }
 
-async function saveApiConfig() {
-  try {
-    await api('/api/admin/settings', { method: 'POST', body: JSON.stringify({ football_api_url: $('apiUrl').value.trim(), football_api_key: $('apiKey').value.trim() }) });
-    toast('API config သိမ်းပြီးပါပြီ', 'success');
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function sendNotify() {
-  const t = $('notifTitle').value.trim() || 'ရွှေအိုး';
-  const m = $('notifMsg').value.trim();
-  if (!m) { toast('Message ထည့်ပါ', 'error'); return; }
-  try {
-    const res = await api('/api/admin/notify', { method: 'POST', body: JSON.stringify({ title: t, message: m }) });
-    $('notifMsg').value = '';
-    const p = res.push || {};
-    if (p.ok && p.sent > 0) {
-      toast(`Notification ပို့ပြီးပါပြီ (push ${p.sent}/${p.total})`, 'success');
-    } else if (p.total === 0) {
-      toast('Notification သိမ်းပြီး (push subscriber မရှိပါ)', 'success');
-    } else {
-      const err = (p.errors || []).join(' | ') || 'push failed';
-      toast(`Notification သိမ်းပြီး · push ❌ ${p.sent}/${p.total} — ${err}`, 'error');
+function connectAdminSSE() {
+  if (window._adminSse) window._adminSse.close();
+  const es = new EventSource('/api/events');
+  window._adminSse = es;
+  es.addEventListener('board_updated', e => {
+    let payload = {};
+    try { payload = JSON.parse(e.data || '{}'); } catch {}
+    if (currentAdminTab === 'board') loadBoardEditor();
+    if (payload.settled) {
+      toast(`Auto-settled ${payload.settled} slip(s) & updated balances`);
+      loadUsers();
+      if (currentAdminTab === 'settle') loadSettle();
+      if (currentAdminTab === 'summary') loadSummary();
+      if (currentAdminTab === 'statements') loadAdminStatements();
     }
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function testPush() {
-  try {
-    const res = await api('/api/admin/test-push', { method: 'POST' });
-    console.log('[TEST PUSH RESULT]', res);
-    if (res.ok && res.sent > 0) {
-      toast(`Test push ✅ sent ${res.sent}/${res.total}`, 'success');
-    } else {
-      const err = (res.errors || []).join(' | ') || 'reason unknown';
-      toast(`Push ❌ sent ${res.sent}/${res.total} — ${err}`, 'error');
-      alert('Push result:\n' + JSON.stringify(res, null, 2));
-    }
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-async function runCleanup() {
-  if (!confirm('7 ရက်ကျော် records (Slip, Goal Score, Notification) များ ဖျက်မှာ သေချာပါသလား? (Money requests မဖျက်ပါ)')) return;
-  try {
-    const r = await api('/api/admin/cleanup-now', { method: 'POST' });
-    const c = r.cleanup || {};
-    toast(`Deleted: ${c.slips_deleted || 0} slips, ${c.goal_logs_deleted || 0} score logs, ${c.notifs_deleted || 0} notifs`, 'success');
-    loadSettings();
-  } catch (e) { toast(e.message, 'error'); }
-}
-
-function switchTab(tab) {
-  currentTab = tab;
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tab));
-  if (tab === 'users') loadUsers();
-  else if (tab === 'board') loadBoard(currentBoard);
-  else if (tab === 'settle') loadPendingSlips();
-  else if (tab === 'summary') loadSummary();
-  else if (tab === 'statements') loadAdminStatements();
-  else if (tab === 'money') { setMoneyAdminTab(moneyAdminTab); }
-  else if (tab === 'aliases') loadAliases();
-  else if (tab === 'settings') loadSettings();
-}
-
-let sse = null;
-function connectSSE() {
-  if (sse) return;
-  sse = new EventSource('/api/events');
-  sse.addEventListener('board_updated', () => { if (currentTab === 'board') loadBoard(currentBoard); });
-  sse.addEventListener('slip_placed', () => { if (currentTab === 'settle') loadPendingSlips(); });
-  sse.addEventListener('admin_slip_alert', e => {
-    try {
-      const d = JSON.parse(e.data || '{}');
-      toast(`🔔 ${d.title || ''} · ${d.message || ''}`, 'alert');
-      if (currentTab === 'settle') loadPendingSlips();
-    } catch {}
   });
-  sse.addEventListener('slip_settled', () => {
-    if (currentTab === 'settle') loadPendingSlips();
-    if (currentTab === 'summary') loadSummary();
+  es.addEventListener('slip_settled', () => {
+    loadUsers();
+    if (currentAdminTab === 'settle') loadSettle();
+    if (currentAdminTab === 'summary') loadSummary();
+    if (currentAdminTab === 'statements') loadAdminStatements();
   });
-  sse.addEventListener('money_request_alert', e => {
-    try {
-      const d = JSON.parse(e.data || '{}');
-      toast(`💰 ${d.title || ''} · ${d.message || ''}`, 'alert');
-      if (currentTab === 'money') loadMoneyAdmin();
-    } catch {}
+  es.addEventListener('money_updated', () => { if (currentAdminTab === 'money') loadMoneyAdmin(); });
+  es.addEventListener('money_request_alert', e => {
+    try { const d = JSON.parse(e.data || '{}'); toast(`${d.title}: ${d.message}`); } catch {}
+    if (currentAdminTab === 'money') loadMoneyAdmin();
   });
-  sse.addEventListener('money_request_processed', () => {
-    if (currentTab === 'money') loadMoneyAdmin();
+  es.addEventListener('admin_slip_alert', e => {
+    try { const d = JSON.parse(e.data || '{}'); toast(`${d.title}: ${d.message}`); } catch {}
   });
-  sse.onerror = () => { sse.close(); sse = null; setTimeout(connectSSE, 5000); };
 }
 
-async function initAdmin() {
-  $('importDate').value = todayMMT();
-  $('apiTeamDate').value = todayMMT();
-  $('bulkDate').value = todayMMT();
-  await loadUsers();
-  await loadBoard('MIX');
-  await loadBoard('BD');
-  connectSSE();
-  await setupAdminPush(false);
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  $('adminLoginBtn').onclick = doAdminLogin;
-  $('adminPin').onkeydown = e => { if (e.key === 'Enter') doAdminLogin(); };
-  $('logoutBtn').onclick = doAdminLogout;
-  document.querySelectorAll('.tab').forEach(t => t.onclick = () => switchTab(t.dataset.tab));
-
-  $('newUserBtn').onclick = openNewUserModal;
-  $('saveUserBtn').onclick = saveNewUser;
-  $('cancelUserBtn').onclick = () => $('userModal').classList.add('hidden');
-  $('balAdjustBtn').onclick = doAdjustBalance;
-  $('balSetBtn').onclick = doSetBalance;
-  $('cancelBalBtn').onclick = () => $('balanceModal').classList.add('hidden');
-  $('savePwBtn').onclick = doResetPw;
-  $('cancelPwBtn').onclick = () => $('pwModal').classList.add('hidden');
-
-  $('boardSelector').onchange = e => {
-    currentBoard = e.target.value;
-    selectedBoardDateFilter = 'ALL';
-    renderBoard();
-  };
-  $('saveRowBtn').onclick = saveRowEdit;
-  $('cancelRowBtn').onclick = () => $('rowModal').classList.add('hidden');
-  $('removeAllMatchesBtn').onclick = removeAllMatches;
-  $('bulkBtn').onclick = bulkAppend;
-  $('publishBtn').onclick = publishBoard;
-  $('syncScoresBtn').onclick = syncScores;
-  $('autoSettleBtn').onclick = () => autoSettleAll('autoSettleBtn');
-
-  $('refreshPendingBtn').onclick = loadPendingSlips;
-  $('autoSettle2Btn').onclick = () => autoSettleAll('autoSettle2Btn');
-  $('applyBdSettleBtn').onclick = applyBdSettle;
-  $('cancelBdSettleBtn').onclick = () => $('bdSettleModal').classList.add('hidden');
-
-  $('refreshSummaryBtn').onclick = loadSummary;
-  $('refreshStmtBtn').onclick = loadAdminStatements;
-
-  // Money tab
-  document.querySelectorAll('.money-admin-tab').forEach(b =>
-    b.onclick = () => setMoneyAdminTab(b.dataset.mtab));
-  $('refreshMoneyBtn').onclick = loadMoneyAdmin;
-
-  $('importPreviewBtn').onclick = importPreview;
-  $('aliasAddBtn').onclick = addAlias;
-  $('fetchApiTeamsBtn').onclick = fetchApiTeamNames;
-  $('saveApiBtn').onclick = saveApiConfig;
-  $('saveMoneySettingsBtn').onclick = saveMoneySettings;
-  $('notifSendBtn').onclick = sendNotify;
-  $('testPushBtn').onclick = testPush;
-  $('cleanupBtn').onclick = runCleanup;
-
-  document.addEventListener('pointerdown', function () {
-    const app = document.getElementById('adminApp');
-    if (app && !app.classList.contains('hidden') && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-      setupAdminPush(true);
-    }
-  }, { once: true });
-
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', (ev) => {
-      if (ev.data && ev.data.type === 'resubscribe') setupAdminPush(false);
-    });
-  }
-
-  checkAuth();
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentAdminTab = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + currentAdminTab));
+    if (currentAdminTab === 'users') loadUsers();
+    if (currentAdminTab === 'board') loadBoardEditor();
+    if (currentAdminTab === 'settle') loadSettle();
+    if (currentAdminTab === 'summary') loadSummary();
+    if (currentAdminTab === 'statements') loadAdminStatements();
+    if (currentAdminTab === 'money') loadMoneyAdmin();
+    if (currentAdminTab === 'api_import') loadAliases();
+    if (currentAdminTab === 'settings') loadSettings();
+  });
 });
+
+document.querySelectorAll('[data-sum]').forEach(b => b.addEventListener('click', () => {
+  currentSummaryMode = b.dataset.sum;
+  document.querySelectorAll('[data-sum]').forEach(x => x.classList.toggle('active', x === b));
+  loadSummary();
+}));
+
+document.querySelectorAll('.money-tab').forEach(b => b.addEventListener('click', () => {
+  currentMoneyTab = b.dataset.mtab;
+  document.querySelectorAll('.money-tab').forEach(x => x.classList.toggle('active', x === b));
+  loadMoneyAdmin();
+}));
+
+$('pinLoginBtn').addEventListener('click', adminLogin);
+$('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') adminLogin(); });
+$('adminLogoutBtn').addEventListener('click', async () => { await api('/api/admin/logout', { method:'POST' }); location.reload(); });
+$('enableAdminPushBtn').addEventListener('click', enableAdminPush);
+$('createUserBtn').addEventListener('click', async () => {
+  await api('/api/users', { method:'POST', body:JSON.stringify({ username:$('newUsername').value, password:$('newPassword').value, balance:parseFloat($('newBalance').value||0), note:$('newNote').value }) });
+  $('newUsername').value = ''; $('newPassword').value = ''; toast('User created'); loadUsers();
+});
+$('editBoardType').addEventListener('change', loadBoardEditor);
+$('publishBoardBtn').addEventListener('click', async () => {
+  const bt = $('editBoardType').value;
+  await api(`/api/admin/boards/${bt}/publish`, { method:'POST', body:JSON.stringify({ board_date:$('boardDateInput').value, slot_time:$('bulkTimeInput').value }) });
+  toast('Published'); loadBoardEditor();
+});
+$('bulkAppendBtn').addEventListener('click', async () => {
+  const bt = $('editBoardType').value;
+  const res = await api(`/api/admin/boards/${bt}/bulk`, { method:'POST', body:JSON.stringify({ time_text:$('bulkTimeInput').value, match_date:$('boardDateInput').value, bulk_text:$('bulkText').value }) });
+  $('bulkText').value = ''; toast(`Added ${res.added}`); loadBoardEditor();
+});
+$('syncScoresBtn').addEventListener('click', async () => {
+  const res = await api('/api/admin/sync-scores', { method:'POST' });
+  toast(`Synced ${res.updated}, settled ${res.settled}`); loadBoardEditor(); loadUsers();
+});
+$('autoSettleBtn').addEventListener('click', async () => {
+  const res = await api('/api/admin/auto-settle', { method:'POST' });
+  toast(`Auto-settled ${res.settled}`); loadSettle(); loadUsers();
+});
+$('clearBoardRowsBtn').addEventListener('click', async () => {
+  const bt = $('editBoardType').value;
+  if (!confirm(`${bt} ဇယားထဲက ပွဲစဉ်အားလုံးကို ဖျက်မှာ သေချာလား?`)) return;
+  const res = await api(`/api/admin/boards/${bt}/rows`, { method:'DELETE' });
+  toast(`Removed ${res.deleted} rows`); loadBoardEditor();
+});
+$('refreshSummaryBtn').addEventListener('click', loadSummary);
+$('cleanupNowBtn').addEventListener('click', async () => {
+  if (!confirm('7 ရက်ကျော် မှတ်တမ်းများကို ဖျက်မှာ သေချာလား?')) return;
+  const res = await api('/api/admin/cleanup-now', { method:'POST' });
+  toast(`Cleaned ${res.cleanup?.slips_deleted || 0} slips`); loadSummary();
+});
+$('refreshMoneyBtn').addEventListener('click', loadMoneyAdmin);
+$('impPreviewBtn').addEventListener('click', previewImport);
+$('impSelectedBtn').addEventListener('click', importSelected);
+$('loadApiTeamsBtn').addEventListener('click', loadApiTeams);
+$('addAliasBtn').addEventListener('click', async () => {
+  await api('/api/admin/aliases', { method:'POST', body:JSON.stringify({ local_name:$('aliasLocal').value, api_name:$('aliasApi').value }) });
+  $('aliasLocal').value = ''; $('aliasApi').value = ''; toast('Alias saved'); loadAliases();
+});
+$('saveSettingsBtn').addEventListener('click', async () => {
+  await api('/api/admin/settings', { method:'POST', body:JSON.stringify({
+    football_api_url:$('cfgApiUrl').value, football_api_key:$('cfgApiKey').value,
+    kpay_deposit_ph:$('cfgKpayPh').value, kpay_deposit_name:$('cfgKpayName').value,
+    support_phone:$('cfgSupportPhone').value, money_payment_info:$('cfgPayInfo').value,
+  })});
+  toast('Settings saved');
+});
+$('testPushBtn').addEventListener('click', async () => { const r = await api('/api/admin/test-push?target=all', { method:'POST' }); toast(`Sent ${r.sent}/${r.total}`); });
+$('sendNotifBtn').addEventListener('click', async () => { await api('/api/admin/notify', { method:'POST', body:JSON.stringify({ title:$('notifTitle').value, message:$('notifMsg').value }) }); $('notifMsg').value = ''; toast('Sent'); });
+
+checkAdminSession();
 </script>
 </body>
 </html>
